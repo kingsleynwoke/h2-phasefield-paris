@@ -13,13 +13,29 @@ Key v2 upgrades:
      sigma_h, and projected eq_p (P1) for smooth contour visualization.
 """
 import csv
+import inspect
 import numpy as np
 from mpi4py import MPI
 from petsc4py import PETSc
 import ufl
 from dolfinx import fem, io
 from dolfinx.fem.petsc import LinearProblem, NonlinearProblem, assemble_vector
-from dolfinx.nls.petsc import NewtonSolver
+try:
+    from dolfinx.nls.petsc import NewtonSolver
+except ImportError:
+    NewtonSolver = None
+
+_LINEAR_HAS_PREFIX = "petsc_options_prefix" in inspect.signature(LinearProblem.__init__).parameters
+_NONLINEAR_HAS_PREFIX = "petsc_options_prefix" in inspect.signature(NonlinearProblem.__init__).parameters
+_SOLVER_COUNTER = 0
+
+
+def _make_linear_problem(a, L, *, bcs=None, u=None, prefix="lin_"):
+    """Compatible with both dolfinx <= 0.9 and dolfinx >= 0.10."""
+    kwargs = {"bcs": bcs or [], "u": u}
+    if _LINEAR_HAS_PREFIX:
+        kwargs["petsc_options_prefix"] = prefix
+    return LinearProblem(a, L, **kwargs)
 
 from config import SteelConfig, VH_OVER_RT, N_L_SITES, RT_J, sieverts_c_env_sites
 from constitutive import radial_return_j2_plane_strain, get_ufl_constitutive
@@ -137,19 +153,47 @@ def run_h2_fatigue(
 
     bcs_c = [fem.dirichletbc(PETSc.ScalarType(c_init_val), fem.locate_dofs_geometrical(V_s, exposed), V_s)]
 
-    # 1. Mechanical Equilibrium
+    # 1. Mechanical Equilibrium (dolfinx <= 0.9 NewtonSolver and >= 0.10 SNES NonlinearProblem)
+    global _SOLVER_COUNTER
+    _SOLVER_COUNTER += 1
+    pfx = f"h2pf_{_SOLVER_COUNTER}_"
+
     v_u = ufl.TestFunction(V_u)
     sigma_2d, sigma_h_expr, psi_pos_expr = miehe_split(u, ep_xx, ep_yy, ep_zz, ep_xy, lmbda, mu, d)
     F_u = ufl.inner(sigma_2d, eps_2d(v_u)) * ufl.dx
     res_u_form = fem.form(F_u)
-    mech_prob = NonlinearProblem(F_u, u, bcs=bcs_u, J=ufl.derivative(F_u, u))
-    mech_solver = NewtonSolver(MPI.COMM_WORLD, mech_prob)
-    mech_solver.rtol, mech_solver.atol, mech_solver.max_it = 1e-6, 1e-8, 15
+    if _NONLINEAR_HAS_PREFIX:
+        mech_prob = NonlinearProblem(
+            F_u, u, bcs=bcs_u, J=ufl.derivative(F_u, u),
+            petsc_options_prefix=f"{pfx}mech_",
+            petsc_options={
+                "snes_type": "newtonls",
+                "snes_rtol": 1e-6,
+                "snes_atol": 1e-8,
+                "snes_max_it": 15,
+                "ksp_type": "preonly",
+                "pc_type": "lu",
+            },
+        )
+        def solve_mech():
+            mech_prob.solve()
+    else:
+        mech_prob = NonlinearProblem(F_u, u, bcs=bcs_u, J=ufl.derivative(F_u, u))
+        mech_solver = NewtonSolver(MPI.COMM_WORLD, mech_prob)
+        mech_solver.rtol, mech_solver.atol, mech_solver.max_it = 1e-6, 1e-8, 15
+        def solve_mech():
+            mech_solver.solve(u)
 
     # 2. P1 Projections (sigma_h for diffusion + eq_p for smooth ParaView contours)
     sh_tr, sh_te = ufl.TrialFunction(V_s), ufl.TestFunction(V_s)
-    proj_sh = LinearProblem(ufl.inner(sh_tr, sh_te) * ufl.dx, ufl.inner(sigma_h_expr, sh_te) * ufl.dx, u=sigma_h_fn)
-    proj_eqp = LinearProblem(ufl.inner(sh_tr, sh_te) * ufl.dx, ufl.inner(eq_p, sh_te) * ufl.dx, u=eq_p_p1)
+    proj_sh = _make_linear_problem(
+        ufl.inner(sh_tr, sh_te) * ufl.dx, ufl.inner(sigma_h_expr, sh_te) * ufl.dx,
+        u=sigma_h_fn, prefix=f"{pfx}sh_"
+    )
+    proj_eqp = _make_linear_problem(
+        ufl.inner(sh_tr, sh_te) * ufl.dx, ufl.inner(eq_p, sh_te) * ufl.dx,
+        u=eq_p_p1, prefix=f"{pfx}eqp_"
+    )
 
     # 3. Stress-Assisted Diffusion + Oriani Trapping + Moving Crack-Face BC
     c_tr, q = ufl.TrialFunction(V_s), ufl.TestFunction(V_s)
@@ -164,7 +208,7 @@ def run_h2_fatigue(
         + eta_crack * crack_mask * c_tr * q * ufl.dx
     )
     L_c = trap_cap * (c_old / dt) * q * ufl.dx + eta_crack * crack_mask * c_init_val * q * ufl.dx
-    diff_prob = LinearProblem(a_c, L_c, bcs=bcs_c, u=c_norm)
+    diff_prob = _make_linear_problem(a_c, L_c, bcs=bcs_c, u=c_norm, prefix=f"{pfx}diff_")
 
     # 4. Phase-Field Evolution
     d_tr, w = ufl.TrialFunction(V_s), ufl.TestFunction(V_s)
@@ -175,7 +219,7 @@ def run_h2_fatigue(
         + 2.0 * d_tr * H_field * w * ufl.dx
     )
     L_d = 2.0 * H_field * w * ufl.dx
-    pf_prob = LinearProblem(a_d, L_d, u=d)
+    pf_prob = _make_linear_problem(a_d, L_d, u=d, prefix=f"{pfx}pf_")
 
     # DG0 helpers (dolfinx 0.8 & 0.9/0.10 compatible)
     pts_dg = (
@@ -219,7 +263,7 @@ def run_h2_fatigue(
 
         for _ in range(25):
             d_prev = d.x.array.copy()
-            mech_solver.solve(u)
+            solve_mech()
 
             if cfg.mode != "elastic_hede":
                 tmp_exx.interpolate(exx_expr)

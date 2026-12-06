@@ -8,7 +8,16 @@ Includes exact ASTM E647 / Tada-Paris-Irwin geometry factors Y(a/W) for Delta K.
 import numpy as np
 from mpi4py import MPI
 import gmsh
-from dolfinx.io import gmshio
+try:
+    from dolfinx.io import gmsh as gmshio
+except ImportError:
+    from dolfinx.io import gmshio
+
+
+def _model_to_domain(model, comm, rank: int = 0, gdim: int = 2):
+    """Compatible with both dolfinx <= 0.9 (tuple return) and dolfinx >= 0.10 (MeshData)."""
+    out = gmshio.model_to_mesh(model, comm, rank, gdim=gdim)
+    return out.mesh if hasattr(out, "mesh") else out[0]
 
 
 def build_sent_mesh(
@@ -51,7 +60,7 @@ def build_sent_mesh(
     gmsh.model.addPhysicalGroup(2, [surf], tag=1)
     gmsh.model.mesh.generate(2)
 
-    domain, _, _ = gmshio.model_to_mesh(gmsh.model, MPI.COMM_WORLD, 0, gdim=2)
+    domain = _model_to_domain(gmsh.model, MPI.COMM_WORLD, 0, gdim=2)
     gmsh.finalize()
     return domain
 
@@ -112,7 +121,7 @@ def build_ct_mesh(
     gmsh.model.addPhysicalGroup(2, [ct_geom[0][1]], tag=1)
     gmsh.model.mesh.generate(2)
 
-    domain, _, _ = gmshio.model_to_mesh(gmsh.model, MPI.COMM_WORLD, 0, gdim=2)
+    domain = _model_to_domain(gmsh.model, MPI.COMM_WORLD, 0, gdim=2)
     gmsh.finalize()
     return domain
 
