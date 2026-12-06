@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+outputs/
+figures/
+*.xdmf
+*.h5
+*.vtu
+*.pvd
+.ipynb_checkpoints/

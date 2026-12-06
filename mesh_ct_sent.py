@@ -1,0 +1,144 @@
+"""
+mesh_ct_sent.py
+Gmsh + FEniCSx (dolfinx) mesh generators for:
+  1. ASTM E647 Compact Tension (C(T)) specimen (matching NIST API 5L X52/X70 tests)
+  2. Single-Edge Notched Tension (SENT) specimen (for fast benchmarking & convergence)
+Includes exact ASTM E647 / Tada-Paris-Irwin geometry factors Y(a/W) for Delta K.
+"""
+import numpy as np
+from mpi4py import MPI
+import gmsh
+from dolfinx.io import gmshio
+
+
+def build_sent_mesh(
+    W: float = 25.0,
+    H: float = 25.0,
+    a0: float = 5.0,
+    notch_half_h: float = 0.15,
+    lc_coarse: float = 1.2,
+    lc_fine: float = 0.0125,
+    band_half_y: float = 1.5,
+):
+    """Single-Edge Notched Tension (SENT) plate: x in [0, W], y in [-H/2, H/2]."""
+    gmsh.initialize()
+    gmsh.option.setNumber("General.Terminal", 0)
+    gmsh.model.add("SENT")
+
+    pts = [
+        gmsh.model.geo.addPoint(0.0, -notch_half_h, 0.0, lc_fine),
+        gmsh.model.geo.addPoint(0.0, -H / 2, 0.0, lc_coarse),
+        gmsh.model.geo.addPoint(W, -H / 2, 0.0, lc_coarse),
+        gmsh.model.geo.addPoint(W, H / 2, 0.0, lc_coarse),
+        gmsh.model.geo.addPoint(0.0, H / 2, 0.0, lc_coarse),
+        gmsh.model.geo.addPoint(0.0, notch_half_h, 0.0, lc_fine),
+        gmsh.model.geo.addPoint(a0, 0.0, 0.0, lc_fine),
+    ]
+    lines = [gmsh.model.geo.addLine(pts[i], pts[(i + 1) % len(pts)]) for i in range(len(pts))]
+    loop = gmsh.model.geo.addCurveLoop(lines)
+    surf = gmsh.model.geo.addPlaneSurface([loop])
+
+    f_box = gmsh.model.mesh.field.add("Box")
+    gmsh.model.mesh.field.setNumber(f_box, "VIn", lc_fine)
+    gmsh.model.mesh.field.setNumber(f_box, "VOut", lc_coarse)
+    gmsh.model.mesh.field.setNumber(f_box, "XMin", 0.0)
+    gmsh.model.mesh.field.setNumber(f_box, "XMax", W)
+    gmsh.model.mesh.field.setNumber(f_box, "YMin", -band_half_y)
+    gmsh.model.mesh.field.setNumber(f_box, "YMax", band_half_y)
+    gmsh.model.mesh.field.setAsBackgroundMesh(f_box)
+
+    gmsh.model.geo.synchronize()
+    gmsh.model.addPhysicalGroup(2, [surf], tag=1)
+    gmsh.model.mesh.generate(2)
+
+    domain, _, _ = gmshio.model_to_mesh(gmsh.model, MPI.COMM_WORLD, 0, gdim=2)
+    gmsh.finalize()
+    return domain
+
+
+def build_ct_mesh(
+    W: float = 50.8,           # mm (2-inch standard ASTM E647 C(T) specimen)
+    a0: float = 15.24,         # mm (a0 / W = 0.30 from load line x = 0)
+    lc_coarse: float = 2.0,
+    lc_fine: float = 0.0125,   # ell / 4 for ell = 0.05 mm
+    band_half_y: float = 2.5,
+):
+    """
+    ASTM E647 Compact Tension C(T) specimen in 2D plane strain.
+    Origin (0, 0) is placed on the load line (centerline of the two pin holes):
+      - Back edge: x = W
+      - Front edge: x = -0.25 * W
+      - Top/Bottom edges: y = +/- 0.6 * W
+      - Pin hole centers: (0, +/- 0.275 * W), radius r = 0.125 * W
+      - Pre-crack tip: (a0, 0)
+    """
+    gmsh.initialize()
+    gmsh.option.setNumber("General.Terminal", 0)
+    gmsh.model.add("CT_ASTM_E647")
+
+    x_front = -0.25 * W
+    y_top = 0.6 * W
+    r_pin = 0.125 * W
+    y_pin = 0.275 * W
+    notch_h = 0.03 * W
+
+    p0 = gmsh.model.occ.addPoint(x_front, -notch_h, 0.0)
+    p1 = gmsh.model.occ.addPoint(x_front, -y_top, 0.0)
+    p2 = gmsh.model.occ.addPoint(W, -y_top, 0.0)
+    p3 = gmsh.model.occ.addPoint(W, y_top, 0.0)
+    p4 = gmsh.model.occ.addPoint(x_front, y_top, 0.0)
+    p5 = gmsh.model.occ.addPoint(x_front, notch_h, 0.0)
+    p6 = gmsh.model.occ.addPoint(a0, 0.0, 0.0)
+
+    pts = [p0, p1, p2, p3, p4, p5, p6]
+    lines = [gmsh.model.occ.addLine(pts[i], pts[(i + 1) % len(pts)]) for i in range(len(pts))]
+    outer_loop = gmsh.model.occ.addCurveLoop(lines)
+    outer_surf = gmsh.model.occ.addPlaneSurface([outer_loop])
+
+    pin_top = gmsh.model.occ.addDisk(0.0, y_pin, 0.0, r_pin, r_pin)
+    pin_bot = gmsh.model.occ.addDisk(0.0, -y_pin, 0.0, r_pin, r_pin)
+    ct_geom, _ = gmsh.model.occ.cut([(2, outer_surf)], [(2, pin_top), (2, pin_bot)])
+    gmsh.model.occ.synchronize()
+
+    f_box = gmsh.model.mesh.field.add("Box")
+    gmsh.model.mesh.field.setNumber(f_box, "VIn", lc_fine)
+    gmsh.model.mesh.field.setNumber(f_box, "VOut", lc_coarse)
+    gmsh.model.mesh.field.setNumber(f_box, "XMin", a0 - 1.0)
+    gmsh.model.mesh.field.setNumber(f_box, "XMax", 0.90 * W)
+    gmsh.model.mesh.field.setNumber(f_box, "YMin", -band_half_y)
+    gmsh.model.mesh.field.setNumber(f_box, "YMax", band_half_y)
+    gmsh.model.mesh.field.setAsBackgroundMesh(f_box)
+
+    gmsh.model.addPhysicalGroup(2, [ct_geom[0][1]], tag=1)
+    gmsh.model.mesh.generate(2)
+
+    domain, _, _ = gmshio.model_to_mesh(gmsh.model, MPI.COMM_WORLD, 0, gdim=2)
+    gmsh.finalize()
+    return domain
+
+
+def delta_K_astm_ct(delta_P_per_B: float, a_mm: float, W_mm: float) -> float:
+    """
+    ASTM E647 stress intensity factor range Delta K [MPa * sqrt(m)] for C(T) specimen.
+    delta_P_per_B: exact cyclic pin reaction force range per unit thickness [N / mm].
+    Valid for 0.2 <= a/W <= 0.8.
+    """
+    alpha = np.clip(a_mm / W_mm, 0.2, 0.85)
+    f_alpha = (
+        (2.0 + alpha) / ((1.0 - alpha) ** 1.5)
+        * (0.886 + 4.64 * alpha - 13.32 * alpha**2 + 14.72 * alpha**3 - 5.6 * alpha**4)
+    )
+    dK_MPa_sqrtmm = (max(delta_P_per_B, 0.0) / np.sqrt(W_mm)) * f_alpha
+    return float(dK_MPa_sqrtmm / np.sqrt(1000.0))
+
+
+def delta_K_sent(delta_P_per_B: float, a_mm: float, W_mm: float) -> float:
+    """
+    Tada-Paris-Irwin stress intensity factor range Delta K [MPa * sqrt(m)] for SENT specimen.
+    delta_P_per_B: exact cyclic top-edge reaction force range per unit thickness [N / mm].
+    """
+    delta_sigma_MPa = max(delta_P_per_B, 0.0) / W_mm
+    xi = np.clip(a_mm / W_mm, 0.05, 0.85)
+    Y_sent = 1.12 - 0.231 * xi + 10.55 * xi**2 - 21.72 * xi**3 + 30.39 * xi**4
+    dK_MPa_sqrtmm = Y_sent * delta_sigma_MPa * np.sqrt(np.pi * a_mm)
+    return float(dK_MPa_sqrtmm / np.sqrt(1000.0))

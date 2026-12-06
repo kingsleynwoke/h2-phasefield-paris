@@ -1,0 +1,321 @@
+"""
+solver.py (v2)
+Unified FEniCSx staggered operator-split solver supporting:
+  - Stage 1:  mode == 'elastic_hede'
+  - Stage 2a: mode == 'ep_hede'      (J2 plasticity + Oriani trapping, xi_help = 0)
+  - Stage 2b: mode == 'ep_hede_help' (J2 plasticity + Oriani trapping + HELP)
+
+Key v2 upgrades:
+  1. Exact nodal reaction force P(t)/B [N/mm] assembled from the mechanical
+     equilibrium residual on the top pin (C(T)) or top edge (SENT) DOFs,
+     giving exact ASTM E647 Delta K even under plasticity & crack growth.
+  2. ParaView-ready XDMF + HDF5 (.xdmf + .h5) output exporting u, d, c_norm,
+     sigma_h, and projected eq_p (P1) for smooth contour visualization.
+"""
+import csv
+import numpy as np
+from mpi4py import MPI
+from petsc4py import PETSc
+import ufl
+from dolfinx import fem, io
+from dolfinx.fem.petsc import LinearProblem, NonlinearProblem, assemble_vector
+from dolfinx.nls.petsc import NewtonSolver
+
+from config import SteelConfig, VH_OVER_RT, N_L_SITES, RT_J, sieverts_c_env_sites
+from constitutive import radial_return_j2_plane_strain, get_ufl_constitutive
+from mesh_ct_sent import delta_K_sent, delta_K_astm_ct
+
+
+def _compute_reaction_y(res_form, V_u, top_uy_dofs):
+    """
+    Assemble the internal mechanical force vector F_int = int(sigma : eps(v)) dx
+    and sum over owned top-boundary u_y DOFs to obtain exact reaction force P/B [N/mm].
+    """
+    res_vec = assemble_vector(res_form)
+    res_vec.ghostUpdate(addv=PETSc.InsertMode.ADD_VALUES, mode=PETSc.ScatterMode.REVERSE)
+    n_owned = V_u.dofmap.index_map.size_local * V_u.dofmap.index_map_bs
+    owned_dofs = top_uy_dofs[top_uy_dofs < n_owned]
+    local_force = float(np.sum(res_vec.array[owned_dofs]))
+    res_vec.destroy()
+    return float(MPI.COMM_WORLD.allreduce(local_force, op=MPI.SUM))
+
+
+def run_h2_fatigue(
+    domain,
+    cfg: SteelConfig,
+    specimen: str = "SENT",      # "SENT" or "CT"
+    p_H2_MPa: float = 5.5,
+    freq_Hz: float = 1.0,
+    u_max: float = 0.02,
+    R_ratio: float = 0.5,
+    n_cycles: int = 20,
+    steps_per_cycle: int = 20,
+    W: float = 25.0,
+    H: float = 25.0,
+    a0: float = 5.0,
+    csv_out: str = "run_log.csv",
+    xdmf_out: str = None,        # e.g. "outputs/fig2_X52.xdmf" (auto-creates paired .h5)
+    save_every_cycles: int = 1,
+):
+    eps_2d, miehe_split, theta_b_lm, oriani_trap, f_fat = get_ufl_constitutive()
+
+    V_u = fem.functionspace(domain, ("Lagrange", 1, (2,)))
+    V_s = fem.functionspace(domain, ("Lagrange", 1))
+    V_dg = fem.functionspace(domain, ("DG", 0))
+
+    mu_val = cfg.E / (2.0 * (1.0 + cfg.nu))
+    lmbda_val = cfg.E * cfg.nu / ((1.0 + cfg.nu) * (1.0 - 2.0 * cfg.nu))
+    c_env_sites = sieverts_c_env_sites(p_H2_MPa)
+
+    mu = fem.Constant(domain, PETSc.ScalarType(mu_val))
+    lmbda = fem.Constant(domain, PETSc.ScalarType(lmbda_val))
+    Gc0_c = fem.Constant(domain, PETSc.ScalarType(cfg.Gc0))
+    ell_c = fem.Constant(domain, PETSc.ScalarType(cfg.ell))
+    D_c = fem.Constant(domain, PETSc.ScalarType(cfg.D_L))
+    vh_rt_c = fem.Constant(domain, PETSc.ScalarType(VH_OVER_RT))
+    alpha_T = fem.Constant(domain, PETSc.ScalarType(cfg.Gc0 / (12.0 * cfg.ell)))
+
+    dt_val = 1.0 / (freq_Hz * steps_per_cycle)
+    dt = fem.Constant(domain, PETSc.ScalarType(dt_val))
+    u_top = fem.Constant(domain, PETSc.ScalarType(0.0))
+    u_bot = fem.Constant(domain, PETSc.ScalarType(0.0))
+
+    u = fem.Function(V_u, name="u_displacement")
+    d = fem.Function(V_s, name="d_phase_field")
+    d_old = fem.Function(V_s)
+    c_norm = fem.Function(V_s, name="c_L_normalized")
+    c_old = fem.Function(V_s)
+    c_init_val = 1.0 if p_H2_MPa > 0.0 else 0.0
+    c_norm.x.array[:] = c_init_val
+    c_old.x.array[:] = c_init_val
+    sigma_h_fn = fem.Function(V_s, name="sigma_h_MPa")
+    eq_p_p1 = fem.Function(V_s, name="eq_plastic_strain")
+
+    ep_xx, ep_yy, ep_zz, ep_xy = (fem.Function(V_dg) for _ in range(4))
+    ep_xx_old, ep_yy_old, ep_zz_old, ep_xy_old = (fem.Function(V_dg) for _ in range(4))
+    eq_p, eq_p_old = fem.Function(V_dg, name="eq_p_dg0"), fem.Function(V_dg)
+    psi_p, psi_p_old = fem.Function(V_dg), fem.Function(V_dg)
+    H_field = fem.Function(V_dg, name="H_history")
+    alpha_bar, alpha_old = fem.Function(V_dg, name="alpha_bar"), fem.Function(V_dg)
+
+    # Boundary conditions & exact top-boundary u_y DOFs for reaction force P/B
+    if specimen.upper() == "SENT":
+        def bot_edge(x): return np.isclose(x[1], -H / 2, atol=1e-4)
+        def top_edge(x): return np.isclose(x[1], H / 2, atol=1e-4)
+        def pin_pt(x): return np.isclose(x[1], -H / 2, atol=1e-4) & np.isclose(x[0], 0.0, atol=1e-4)
+        def exposed(x): return np.isclose(x[0], 0.0, atol=1e-4)
+
+        bot_uy_dofs = fem.locate_dofs_geometrical((V_u.sub(1), V_u.sub(1).collapse()[0]), bot_edge)[0]
+        pin_ux_dofs = fem.locate_dofs_geometrical((V_u.sub(0), V_u.sub(0).collapse()[0]), pin_pt)[0]
+        top_uy_dofs = fem.locate_dofs_geometrical((V_u.sub(1), V_u.sub(1).collapse()[0]), top_edge)[0]
+
+        bcs_u = [
+            fem.dirichletbc(PETSc.ScalarType(0.0), bot_uy_dofs, V_u.sub(1)),
+            fem.dirichletbc(PETSc.ScalarType(0.0), pin_ux_dofs, V_u.sub(0)),
+            fem.dirichletbc(u_top, top_uy_dofs, V_u.sub(1)),
+        ]
+    elif specimen.upper() == "CT":
+        r_pin = 0.125 * W
+        y_pin = 0.275 * W
+        def top_pin(x): return np.isclose(x[0]**2 + (x[1] - y_pin)**2, r_pin**2, atol=0.06 * r_pin)
+        def bot_pin(x): return np.isclose(x[0]**2 + (x[1] + y_pin)**2, r_pin**2, atol=0.06 * r_pin)
+        def exposed(x): return np.isclose(x[0], -0.25 * W, atol=1e-3)
+
+        top_ux_dofs = fem.locate_dofs_geometrical((V_u.sub(0), V_u.sub(0).collapse()[0]), top_pin)[0]
+        bot_ux_dofs = fem.locate_dofs_geometrical((V_u.sub(0), V_u.sub(0).collapse()[0]), bot_pin)[0]
+        top_uy_dofs = fem.locate_dofs_geometrical((V_u.sub(1), V_u.sub(1).collapse()[0]), top_pin)[0]
+        bot_uy_dofs = fem.locate_dofs_geometrical((V_u.sub(1), V_u.sub(1).collapse()[0]), bot_pin)[0]
+
+        bcs_u = [
+            fem.dirichletbc(PETSc.ScalarType(0.0), top_ux_dofs, V_u.sub(0)),
+            fem.dirichletbc(PETSc.ScalarType(0.0), bot_ux_dofs, V_u.sub(0)),
+            fem.dirichletbc(u_top, top_uy_dofs, V_u.sub(1)),
+            fem.dirichletbc(u_bot, bot_uy_dofs, V_u.sub(1)),
+        ]
+    else:
+        raise ValueError("specimen must be 'SENT' or 'CT'")
+
+    bcs_c = [fem.dirichletbc(PETSc.ScalarType(c_init_val), fem.locate_dofs_geometrical(V_s, exposed), V_s)]
+
+    # 1. Mechanical Equilibrium
+    v_u = ufl.TestFunction(V_u)
+    sigma_2d, sigma_h_expr, psi_pos_expr = miehe_split(u, ep_xx, ep_yy, ep_zz, ep_xy, lmbda, mu, d)
+    F_u = ufl.inner(sigma_2d, eps_2d(v_u)) * ufl.dx
+    res_u_form = fem.form(F_u)
+    mech_prob = NonlinearProblem(F_u, u, bcs=bcs_u, J=ufl.derivative(F_u, u))
+    mech_solver = NewtonSolver(MPI.COMM_WORLD, mech_prob)
+    mech_solver.rtol, mech_solver.atol, mech_solver.max_it = 1e-6, 1e-8, 15
+
+    # 2. P1 Projections (sigma_h for diffusion + eq_p for smooth ParaView contours)
+    sh_tr, sh_te = ufl.TrialFunction(V_s), ufl.TestFunction(V_s)
+    proj_sh = LinearProblem(ufl.inner(sh_tr, sh_te) * ufl.dx, ufl.inner(sigma_h_expr, sh_te) * ufl.dx, u=sigma_h_fn)
+    proj_eqp = LinearProblem(ufl.inner(sh_tr, sh_te) * ufl.dx, ufl.inner(eq_p, sh_te) * ufl.dx, u=eq_p_p1)
+
+    # 3. Stress-Assisted Diffusion + Oriani Trapping + Moving Crack-Face BC
+    c_tr, q = ufl.TrialFunction(V_s), ufl.TestFunction(V_s)
+    trap_cap = oriani_trap(eq_p, c_norm, c_env_sites, cfg.W_B_trap) if cfg.mode != "elastic_hede" else 1.0
+    eta_crack = fem.Constant(domain, PETSc.ScalarType(1e4 * cfg.D_L / (cfg.ell**2)))
+    crack_mask = ufl.conditional(ufl.ge(d, 0.9), 1.0, 0.0)
+
+    a_c = (
+        trap_cap * (c_tr / dt) * q * ufl.dx
+        + D_c * ufl.inner(ufl.grad(c_tr), ufl.grad(q)) * ufl.dx
+        - D_c * vh_rt_c * c_tr * ufl.inner(ufl.grad(sigma_h_fn), ufl.grad(q)) * ufl.dx
+        + eta_crack * crack_mask * c_tr * q * ufl.dx
+    )
+    L_c = trap_cap * (c_old / dt) * q * ufl.dx + eta_crack * crack_mask * c_init_val * q * ufl.dx
+    diff_prob = LinearProblem(a_c, L_c, bcs=bcs_c, u=c_norm)
+
+    # 4. Phase-Field Evolution
+    d_tr, w = ufl.TrialFunction(V_s), ufl.TestFunction(V_s)
+    theta_b = theta_b_lm(c_norm, c_env_sites, cfg.dg_b)
+    Gc_eff = f_fat(alpha_bar, alpha_T) * Gc0_c * (1.0 - cfg.chi_hede * theta_b)
+    a_d = (
+        Gc_eff * (d_tr / ell_c * w + ell_c * ufl.inner(ufl.grad(d_tr), ufl.grad(w))) * ufl.dx
+        + 2.0 * d_tr * H_field * w * ufl.dx
+    )
+    L_d = 2.0 * H_field * w * ufl.dx
+    pf_prob = LinearProblem(a_d, L_d, u=d)
+
+    # DG0 helpers (dolfinx 0.8 & 0.9/0.10 compatible)
+    pts_dg = (
+        V_dg.element.interpolation_points()
+        if callable(V_dg.element.interpolation_points)
+        else V_dg.element.interpolation_points
+    )
+    eps_u = eps_2d(u)
+    exx_expr = fem.Expression(eps_u[0, 0], pts_dg)
+    eyy_expr = fem.Expression(eps_u[1, 1], pts_dg)
+    exy_expr = fem.Expression(eps_u[0, 1], pts_dg)
+    psi_e_expr = fem.Expression(psi_pos_expr, pts_dg)
+    c_cell_expr = fem.Expression(c_norm, pts_dg)
+    alpha_expr = fem.Expression(((1.0 - d) ** 2 + 1e-6) * (psi_pos_expr + cfg.beta_p * psi_p), pts_dg)
+
+    tmp_exx, tmp_eyy, tmp_exy = (fem.Function(V_dg) for _ in range(3))
+    tmp_psi_e, tmp_c, tmp_alpha = (fem.Function(V_dg) for _ in range(3))
+
+    crack_len_form = fem.form(0.5 * (d**2 / ell_c + ell_c * ufl.inner(ufl.grad(d), ufl.grad(d))) * ufl.dx)
+
+    # ParaView XDMF + HDF5 (.xdmf + .h5) writer
+    xdmf = io.XDMFFile(domain.comm, xdmf_out, "w") if xdmf_out else None
+    if xdmf:
+        xdmf.write_mesh(domain)
+
+    u_mean = 0.5 * u_max * (1.0 + R_ratio)
+    u_half = 0.5 * u_max * (1.0 - R_ratio)
+    rows = []
+
+    P_min_cyc = np.inf
+    P_max_cyc = -np.inf
+
+    for step in range(1, n_cycles * steps_per_cycle + 1):
+        t_new = step * dt_val
+        u_app = u_mean - u_half * np.cos(2.0 * np.pi * freq_Hz * t_new)
+        if specimen.upper() == "CT":
+            u_top.value = PETSc.ScalarType(0.5 * u_app)
+            u_bot.value = PETSc.ScalarType(-0.5 * u_app)
+        else:
+            u_top.value = PETSc.ScalarType(u_app)
+
+        for _ in range(25):
+            d_prev = d.x.array.copy()
+            mech_solver.solve(u)
+
+            if cfg.mode != "elastic_hede":
+                tmp_exx.interpolate(exx_expr)
+                tmp_eyy.interpolate(eyy_expr)
+                tmp_exy.interpolate(exy_expr)
+                tmp_c.interpolate(c_cell_expr)
+
+                theta_L_cell = np.maximum(tmp_c.x.array, 0.0) * (c_env_sites / N_L_SITES)
+                theta_b_cell = (
+                    theta_L_cell / (theta_L_cell + np.exp(-cfg.dg_b / RT_J))
+                    if c_env_sites > 0.0 else np.zeros_like(theta_L_cell)
+                )
+                nx, ny, nz, nxy, neq, d_wp = radial_return_j2_plane_strain(
+                    tmp_exx.x.array, tmp_eyy.x.array, tmp_exy.x.array,
+                    ep_xx_old.x.array, ep_yy_old.x.array, ep_zz_old.x.array,
+                    ep_xy_old.x.array, eq_p_old.x.array,
+                    theta_b_cell, cfg.E, cfg.nu, cfg.sigma_y0, cfg.n_hard, cfg.xi_help
+                )
+                ep_xx.x.array[:], ep_yy.x.array[:] = nx, ny
+                ep_zz.x.array[:], ep_xy.x.array[:] = nz, nxy
+                eq_p.x.array[:] = neq
+                psi_p.x.array[:] = psi_p_old.x.array + d_wp
+
+            tmp_psi_e.interpolate(psi_e_expr)
+            drive = tmp_psi_e.x.array + (cfg.beta_p * psi_p.x.array if cfg.mode != "elastic_hede" else 0.0)
+            H_field.x.array[:] = np.maximum(H_field.x.array, drive)
+
+            if p_H2_MPa > 0.0:
+                proj_sh.solve()
+                diff_prob.solve()
+
+            pf_prob.solve()
+            d.x.array[:] = np.clip(d.x.array, d_old.x.array, 1.0)
+
+            if np.linalg.norm(d.x.array - d_prev) / (np.linalg.norm(d.x.array) + 1e-12) < 1e-4:
+                break
+
+        # Exact reaction force P/B [N/mm] on top pin/edge for ASTM Delta K
+        P_cur = _compute_reaction_y(res_u_form, V_u, top_uy_dofs)
+        P_min_cyc = min(P_min_cyc, P_cur)
+        P_max_cyc = max(P_max_cyc, P_cur)
+
+        # Commit fatigue history on loading increments only
+        tmp_alpha.interpolate(alpha_expr)
+        alpha_bar.x.array[:] += np.maximum(tmp_alpha.x.array - alpha_old.x.array, 0.0)
+        alpha_old.x.array[:] = tmp_alpha.x.array
+
+        # Commit step state
+        d_old.x.array[:] = d.x.array
+        c_old.x.array[:] = c_norm.x.array
+        ep_xx_old.x.array[:], ep_yy_old.x.array[:] = ep_xx.x.array, ep_yy.x.array
+        ep_zz_old.x.array[:], ep_xy_old.x.array[:] = ep_zz.x.array, ep_xy.x.array
+        eq_p_old.x.array[:], psi_p_old.x.array[:] = eq_p.x.array, psi_p.x.array
+
+        if step % steps_per_cycle == 0:
+            cycle = step // steps_per_cycle
+            a_eff = a0 + float(domain.comm.allreduce(fem.assemble_scalar(crack_len_form), op=MPI.SUM))
+            delta_P_per_B = max(P_max_cyc - P_min_cyc, 0.0)
+            dK_val = (
+                delta_K_sent(delta_P_per_B, a_eff, W)
+                if specimen.upper() == "SENT"
+                else delta_K_astm_ct(delta_P_per_B, a_eff, W)
+            )
+            r_p_mm = max((1.0 / (3.0 * np.pi)) * ((dK_val * np.sqrt(1000.0)) / (2.0 * cfg.sigma_y0)) ** 2, cfg.ell)
+            Pi_val = cfg.D_L / (freq_Hz * r_p_mm**2)
+            rows.append([
+                cycle, a_eff, delta_P_per_B, dK_val, Pi_val,
+                float(np.max(c_norm.x.array)), float(np.max(eq_p.x.array))
+            ])
+
+            if xdmf and (cycle % save_every_cycles == 0):
+                proj_sh.solve()
+                proj_eqp.solve()
+                xdmf.write_function(u, t_new)
+                xdmf.write_function(d, t_new)
+                xdmf.write_function(c_norm, t_new)
+                xdmf.write_function(sigma_h_fn, t_new)
+                xdmf.write_function(eq_p_p1, t_new)
+
+            if domain.comm.rank == 0:
+                print(
+                    f"[{cfg.name} | {cfg.mode} | {p_H2_MPa} MPa | {freq_Hz} Hz] "
+                    f"Cyc {cycle:3d} | a={a_eff:.3f} mm | dP/B={delta_P_per_B:.1f} N/mm "
+                    f"| dK={dK_val:.2f} MPa*sqrt(m) | Pi={Pi_val:.2e}"
+                )
+
+            P_min_cyc, P_max_cyc = np.inf, -np.inf
+
+    if xdmf:
+        xdmf.close()
+    if domain.comm.rank == 0:
+        with open(csv_out, "w", newline="") as fp:
+            writer = csv.writer(fp)
+            writer.writerow([
+                "cycle", "a_mm", "delta_P_per_B_N_mm", "delta_K_MPa_sqrtm",
+                "Pi", "c_max_norm", "eq_p_max"
+            ])
+            writer.writerows(rows)
+    return rows
