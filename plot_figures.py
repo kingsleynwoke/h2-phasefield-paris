@@ -1,12 +1,27 @@
 """
 plot_figures.py
-Generates publication-grade 300 DPI PDF + PNG figures sized for Elsevier
-two-column journals (single-column width = 3.5 in, double-column = 7.2 in).
+Publication-grade (600 DPI PNG + embedded-font vector PDF) figure suite
+tailored for Elsevier Engineering Fracture Mechanics two-column layout
+(single-column = 3.54 in, double-column = 7.48 in).
+
+Covers all 6 manuscript figures:
+  - Fig. 1: Mesh refinement (with crack-tip inset) & numerical convergence
+  - Fig. 2: Coupled 2D crack-tip field contours (d, c_L/c_env, sigma_h, eq_p)
+            directly from FEniCSx .xdmf + .h5 outputs (regime grid or temporal)
+  - Fig. 3: NIST API 5L X52/X70 validation & blind frequency prediction + ASME B31.12
+  - Fig. 4: Universal Damkohler regime map (Pi = D_L / (f * l_p^2)) & a(N) evolution
+  - Fig. 5: Quantitative HEDE vs. HELP mechanism decomposition
+  - Fig. 6: Physics-derived Modified Paris' Law C_eff(Pi), m_eff(Pi) with R^2
 """
 import os
+import xml.etree.ElementTree as ET
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
+import matplotlib.tri as mtri
+from matplotlib.ticker import AutoMinorLocator, LogLocator
+from mpl_toolkits.axes_grid1.inset_locator import inset_axes, mark_inset
+
 from postprocess_paris import (
     extract_paris_curve,
     sigmoid_paris,
@@ -15,167 +30,719 @@ from postprocess_paris import (
     asme_b3112_upper_bound_dadN,
 )
 
-plt.rcParams.update({
-    "font.family": "serif",
-    "font.size": 8.5,
-    "axes.labelsize": 9,
-    "axes.titlesize": 9.5,
-    "legend.fontsize": 7.5,
-    "xtick.labelsize": 8,
-    "ytick.labelsize": 8,
-    "lines.linewidth": 1.4,
-    "savefig.dpi": 300,
-    "savefig.bbox": "tight",
-})
+# Colorblind-safe scientific palette (Okabe-Ito / Paul Tol inspired)
+PALETTE = [
+    "#0072B2",  # Deep scientific blue
+    "#D55E00",  # Vermilion
+    "#009E73",  # Bluish green
+    "#CC79A7",  # Reddish purple
+    "#E69F00",  # Amber
+    "#333333",  # Charcoal
+]
+MARKERS = ["o", "s", "^", "D", "v", "P"]
 
 
-def plot_fig1_convergence(mesh_csvs: dict, out_prefix: str = "figures/fig1_convergence"):
+def apply_pub_style():
+    """Apply Elsevier Q1 journal typography, inward ticks, and 600 DPI vector settings."""
+    plt.rcParams.update({
+        "font.family": "serif",
+        "font.serif": ["DejaVu Serif", "Computer Modern Roman", "Times New Roman"],
+        "mathtext.fontset": "cm",
+        "font.size": 8.5,
+        "axes.labelsize": 9.5,
+        "axes.titlesize": 9.5,
+        "axes.linewidth": 0.85,
+        "legend.fontsize": 7.5,
+        "legend.frameon": True,
+        "legend.framealpha": 0.9,
+        "legend.edgecolor": "#CCCCCC",
+        "xtick.labelsize": 8.0,
+        "ytick.labelsize": 8.0,
+        "xtick.direction": "in",
+        "ytick.direction": "in",
+        "xtick.top": True,
+        "ytick.right": True,
+        "xtick.major.size": 4.0,
+        "ytick.major.size": 4.0,
+        "xtick.minor.size": 2.2,
+        "ytick.minor.size": 2.2,
+        "xtick.major.width": 0.75,
+        "ytick.major.width": 0.75,
+        "xtick.minor.width": 0.55,
+        "ytick.minor.width": 0.55,
+        "lines.linewidth": 1.6,
+        "lines.markersize": 4.5,
+        "grid.linestyle": "--",
+        "grid.linewidth": 0.5,
+        "grid.alpha": 0.35,
+        "savefig.dpi": 600,
+        "savefig.bbox": "tight",
+        "savefig.pad_inches": 0.04,
+        "pdf.fonttype": 42,
+        "ps.fonttype": 42,
+    })
+
+
+apply_pub_style()
+
+
+def _save_fig(fig, out_prefix: str):
     os.makedirs(os.path.dirname(out_prefix) or ".", exist_ok=True)
-    fig, ax = plt.subplots(figsize=(3.5, 2.7))
-    for label, path in mesh_csvs.items():
-        df = pd.read_csv(path)
-        ax.plot(df["cycle"], df["a_mm"], marker="o", markersize=3, label=label)
-    ax.set_xlabel("Cycle number, $N$")
-    ax.set_ylabel("Effective crack length, $a$ [mm]")
-    ax.grid(True, linestyle="--", alpha=0.4)
-    ax.legend(frameon=False)
     fig.savefig(f"{out_prefix}.pdf")
-    fig.savefig(f"{out_prefix}.png")
+    fig.savefig(f"{out_prefix}.png", dpi=600)
     plt.close(fig)
 
 
+def _panel_label(ax, label: str, x: float = 0.02, y: float = 0.96, color: str = "black"):
+    ax.text(
+        x, y, label, transform=ax.transAxes,
+        fontsize=9.5, fontweight="bold", va="top", ha="left", color=color,
+        bbox=dict(facecolor="white", edgecolor="none", alpha=0.75, pad=1.2),
+    )
+
+
+def _enable_minor_ticks(ax, logx: bool = False, logy: bool = False):
+    if logx:
+        ax.xaxis.set_minor_locator(LogLocator(base=10.0, subs=np.arange(2, 10) * 0.1, numticks=12))
+    else:
+        ax.xaxis.set_minor_locator(AutoMinorLocator())
+    if logy:
+        ax.yaxis.set_minor_locator(LogLocator(base=10.0, subs=np.arange(2, 10) * 0.1, numticks=12))
+    else:
+        ax.yaxis.set_minor_locator(AutoMinorLocator())
+
+
+def load_xdmf_fields(xdmf_path: str):
+    """
+    Parse a FEniCSx XDMF + HDF5 (.xdmf + .h5) output into mesh geometry,
+    triangle connectivity, and time-indexed nodal P1 field arrays.
+    """
+    import h5py
+
+    base_dir = os.path.dirname(os.path.abspath(xdmf_path))
+    tree = ET.parse(xdmf_path)
+    root = tree.getroot()
+
+    h5_handles = {}
+
+    def _read_dataitem(elem):
+        text = (elem.text or "").strip()
+        if ":" not in text:
+            return None
+        h5_rel, dset = text.split(":", 1)
+        h5_abs = os.path.join(base_dir, h5_rel)
+        if h5_abs not in h5_handles:
+            h5_handles[h5_abs] = h5py.File(h5_abs, "r")
+        return np.array(h5_handles[h5_abs][dset])
+
+    coords = None
+    triangles = None
+    fields = {}
+
+    try:
+        for grid in root.iter("Grid"):
+            topo = grid.find("Topology")
+            geom = grid.find("Geometry")
+            if topo is not None and triangles is None:
+                di = topo.find("DataItem")
+                if di is not None:
+                    triangles = _read_dataitem(di)
+            if geom is not None and coords is None:
+                di = geom.find("DataItem")
+                if di is not None:
+                    coords = _read_dataitem(di)[:, :2]
+
+            time_elem = grid.find("Time")
+            t_val = float(time_elem.attrib["Value"]) if time_elem is not None else 0.0
+            for attr in grid.findall("Attribute"):
+                name = attr.attrib.get("Name", "field")
+                di = attr.find("DataItem")
+                if di is None:
+                    continue
+                arr = _read_dataitem(di)
+                if arr is None:
+                    continue
+                arr = np.squeeze(arr)
+                fields.setdefault(name, []).append((t_val, arr))
+    finally:
+        for fh in h5_handles.values():
+            fh.close()
+
+    for name in fields:
+        fields[name].sort(key=lambda item: item[0])
+
+    if coords is None or triangles is None:
+        raise ValueError(f"Could not read mesh geometry/topology from {xdmf_path}")
+    return coords, triangles, fields
+
+
+# ---------------------------------------------------------------------------
+# Figure 1: Mesh Refinement & Numerical Verification (Manuscript Section 4.1)
+# ---------------------------------------------------------------------------
+def plot_fig1_convergence(
+    mesh_csvs: dict,
+    mesh_xdmf: str = None,
+    tip_xy: tuple = (5.0, 0.0),
+    tip_half_win: float = 0.6,
+    out_prefix: str = "figures/fig1_convergence",
+):
+    """
+    If `mesh_xdmf` is provided, creates a double-column 2-panel figure:
+      (a) Graded FE mesh with crack-tip zoom inset
+      (b) Mesh convergence trajectories a(N) for h/ell = 1/2, 1/4, 1/6
+    Otherwise creates a single-column convergence plot.
+    """
+    if mesh_xdmf and os.path.exists(mesh_xdmf):
+        coords, tris, _ = load_xdmf_fields(mesh_xdmf)
+        fig, (ax_m, ax_c) = plt.subplots(1, 2, figsize=(7.48, 3.05), gridspec_kw={"width_ratios": [1.15, 1.0]})
+
+        triang = mtri.Triangulation(coords[:, 0], coords[:, 1], tris)
+        ax_m.triplot(triang, linewidth=0.22, color="#2B2B2B", alpha=0.85)
+        ax_m.set_aspect("equal")
+        ax_m.set_xlabel(r"$x$ [mm]")
+        ax_m.set_ylabel(r"$y$ [mm]")
+        ax_m.set_title(rf"Graded FE mesh ({len(tris):,} cells, {len(coords):,} nodes)")
+        _enable_minor_ticks(ax_m)
+        _panel_label(ax_m, "(a)")
+
+        # Zoomed crack-tip inset
+        axins = inset_axes(ax_m, width="42%", height="42%", loc="upper right", borderpad=0.7)
+        axins.triplot(triang, linewidth=0.35, color="#0072B2")
+        axins.set_xlim(tip_xy[0] - tip_half_win, tip_xy[0] + tip_half_win)
+        axins.set_ylim(tip_xy[1] - tip_half_win * 0.7, tip_xy[1] + tip_half_win * 0.7)
+        axins.set_aspect("equal")
+        axins.set_xticks([])
+        axins.set_yticks([])
+        for sp in axins.spines.values():
+            sp.set_edgecolor("#D55E00")
+            sp.set_linewidth(0.9)
+        mark_inset(ax_m, axins, loc1=2, loc2=4, fc="none", ec="#D55E00", lw=0.75, ls="--")
+    else:
+        fig, ax_c = plt.subplots(figsize=(3.54, 2.8))
+
+    for i, (label, path) in enumerate(mesh_csvs.items()):
+        df = pd.read_csv(path)
+        ax_c.plot(
+            df["cycle"], df["a_mm"],
+            color=PALETTE[i % len(PALETTE)],
+            marker=MARKERS[i % len(MARKERS)],
+            markerfacecolor="white" if i == 0 else PALETTE[i % len(PALETTE)],
+            markeredgewidth=1.0,
+            label=label,
+        )
+    ax_c.set_xlabel(r"Cycle number, $N$")
+    ax_c.set_ylabel(r"Effective crack length, $a$ [mm]")
+    ax_c.set_title("Spatial mesh convergence")
+    ax_c.grid(True)
+    _enable_minor_ticks(ax_c)
+    ax_c.legend(loc="best")
+    if mesh_xdmf and os.path.exists(mesh_xdmf):
+        _panel_label(ax_c, "(b)")
+
+    fig.tight_layout()
+    _save_fig(fig, out_prefix)
+
+
+# ---------------------------------------------------------------------------
+# Figure 2: Coupled 2D Crack-Tip Field Contours (Direct from XDMF + HDF5)
+# ---------------------------------------------------------------------------
+_FIELD_META = {
+    "d_phase_field": {
+        "title": r"Phase field, $d$",
+        "cmap": "inferno_r",
+        "vmin": 0.0,
+        "vmax": 1.0,
+        "symmetric": False,
+    },
+    "c_L_normalized": {
+        "title": r"Normalized hydrogen, $c_L / c_{\mathrm{env}}$",
+        "cmap": "turbo",
+        "vmin": 0.0,
+        "vmax": None,
+        "symmetric": False,
+    },
+    "sigma_h_MPa": {
+        "title": r"Hydrostatic stress, $\sigma_h$ [MPa]",
+        "cmap": "RdBu_r",
+        "vmin": None,
+        "vmax": None,
+        "symmetric": True,
+    },
+    "eq_plastic_strain": {
+        "title": r"Eq. plastic strain, $\bar{\varepsilon}^p$",
+        "cmap": "magma",
+        "vmin": 0.0,
+        "vmax": None,
+        "symmetric": False,
+    },
+}
+
+
+def plot_fig2_multifield_contours(
+    regime_xdmfs: dict,
+    field_names=("d_phase_field", "c_L_normalized", "sigma_h_MPa", "eq_plastic_strain"),
+    xlim=None,
+    ylim=None,
+    time_index: int = -1,
+    out_prefix: str = "figures/fig2_multifield_regimes",
+):
+    r"""
+    Multi-row x multi-column 600 DPI contour grid comparing regimes (rows) across
+    coupled fields (columns), with shared top colorbars per column and crisp
+    phase-field crack isolines (d = 0.85).
+
+    regime_xdmfs: ordered dict, e.g.
+      {
+        r"Diffusion-starved ($\Pi \ll 1$)": "outputs/fig2_fields_f10.0Hz.xdmf",
+        r"Transition ($\Pi \sim 1$)":       "outputs/fig2_fields_f0.1Hz.xdmf",
+        r"Saturated ($\Pi \gg 1$)":         "outputs/fig2_fields_f0.001Hz.xdmf",
+      }
+    """
+    loaded = []
+    for row_label, path in regime_xdmfs.items():
+        coords, tris, fdict = load_xdmf_fields(path)
+        loaded.append((row_label, coords, tris, fdict))
+
+    n_rows = len(loaded)
+    n_cols = len(field_names)
+
+    # Compute consistent color limits per column across all rows
+    col_limits = {}
+    for fname in field_names:
+        meta = _FIELD_META.get(fname, {"title": fname, "cmap": "viridis", "vmin": None, "vmax": None, "symmetric": False})
+        vals = [fdict[fname][time_index][1] for _, _, _, fdict in loaded if fname in fdict and fdict[fname]]
+        if not vals:
+            col_limits[fname] = (0.0, 1.0)
+            continue
+        all_v = np.concatenate([v.ravel() for v in vals])
+        if meta["symmetric"]:
+            vmax = float(np.percentile(np.abs(all_v), 99.5)) or 1.0
+            vmin = -vmax
+        else:
+            vmin = meta["vmin"] if meta["vmin"] is not None else float(np.percentile(all_v, 0.5))
+            vmax = meta["vmax"] if meta["vmax"] is not None else float(np.percentile(all_v, 99.5))
+            if fname == "d_phase_field" and float(np.max(all_v)) < 0.05:
+                vmax = max(float(np.max(all_v)), 1e-4)
+            if vmax <= vmin:
+                vmax = vmin + 1e-6
+        col_limits[fname] = (vmin, vmax)
+
+    fig_w = 7.48
+    fig_h = max(2.2 * n_rows + 0.65, 3.0)
+    fig, axes = plt.subplots(n_rows, n_cols, figsize=(fig_w, fig_h), squeeze=False, sharex=True, sharey=True)
+
+    panel_idx = 0
+    mappables = [None] * n_cols
+    for r, (row_label, coords, tris, fdict) in enumerate(loaded):
+        triang = mtri.Triangulation(coords[:, 0], coords[:, 1], tris)
+        d_arr = fdict["d_phase_field"][time_index][1] if "d_phase_field" in fdict and fdict["d_phase_field"] else None
+
+        for c, fname in enumerate(field_names):
+            ax = axes[r, c]
+            meta = _FIELD_META.get(fname, {"title": fname, "cmap": "viridis"})
+            vmin, vmax = col_limits[fname]
+            levels = np.linspace(vmin, vmax, 64)
+
+            if fname in fdict and fdict[fname]:
+                arr = np.clip(fdict[fname][time_index][1], vmin, vmax)
+                cf = ax.tricontourf(triang, arr, levels=levels, cmap=meta["cmap"], extend="both")
+                mappables[c] = cf
+                # Overlay crisp crack contour d = 0.85 on non-damage fields
+                if fname != "d_phase_field" and d_arr is not None and float(np.max(d_arr)) > 0.85:
+                    ax.tricontour(triang, d_arr, levels=[0.85], colors="white", linewidths=0.75, linestyles="-")
+
+            ax.set_aspect("equal")
+            if xlim is not None:
+                ax.set_xlim(*xlim)
+            if ylim is not None:
+                ax.set_ylim(*ylim)
+            _enable_minor_ticks(ax)
+
+            letter = chr(ord("a") + panel_idx)
+            panel_idx += 1
+            _panel_label(ax, f"({letter})", x=0.03, y=0.95)
+
+            if c == 0:
+                ax.set_ylabel(f"{row_label}\n" + r"$y$ [mm]", fontsize=8.0)
+            if r == n_rows - 1:
+                ax.set_xlabel(r"$x$ [mm]", fontsize=8.5)
+
+    fig.subplots_adjust(left=0.10, right=0.985, bottom=0.08, top=0.84, wspace=0.08, hspace=0.12)
+
+    # Clean shared horizontal colorbar above each column
+    for c, fname in enumerate(field_names):
+        if mappables[c] is None:
+            continue
+        meta = _FIELD_META.get(fname, {"title": fname})
+        pos = axes[0, c].get_position()
+        cax = fig.add_axes([pos.x0, pos.y1 + 0.025, pos.width, 0.024])
+        cb = fig.colorbar(mappables[c], cax=cax, orientation="horizontal")
+        cb.ax.xaxis.set_ticks_position("top")
+        cb.ax.xaxis.set_label_position("top")
+        cb.set_label(meta["title"], fontsize=8.5, labelpad=4)
+        cb.ax.tick_params(labelsize=7.0, length=2.5, direction="in")
+        cb.locator = plt.MaxNLocator(nbins=4)
+        cb.update_ticks()
+
+    _save_fig(fig, out_prefix)
+
+
+def plot_fig2_temporal_evolution(
+    xdmf_path: str,
+    field_names=("d_phase_field", "c_L_normalized", "sigma_h_MPa", "eq_plastic_strain"),
+    time_indices=None,
+    xlim=None,
+    ylim=None,
+    out_prefix: str = "figures/fig2_temporal_evolution",
+):
+    """
+    Plots temporal evolution of coupled fields from a single FEniCSx .xdmf + .h5 run
+    (rows = saved time steps / cycles, columns = fields).
+    """
+    coords, tris, fdict = load_xdmf_fields(xdmf_path)
+    first_key = next(k for k in field_names if k in fdict and fdict[k])
+    n_times = len(fdict[first_key])
+    if time_indices is None:
+        if n_times <= 4:
+            time_indices = list(range(n_times))
+        else:
+            time_indices = sorted(set(np.linspace(0, n_times - 1, 4, dtype=int).tolist()))
+
+    n_rows = len(time_indices)
+    n_cols = len(field_names)
+
+    col_limits = {}
+    for fname in field_names:
+        meta = _FIELD_META.get(fname, {"title": fname, "cmap": "viridis", "vmin": None, "vmax": None, "symmetric": False})
+        vals = [fdict[fname][idx][1] for idx in time_indices if fname in fdict and idx < len(fdict[fname])]
+        all_v = np.concatenate([v.ravel() for v in vals]) if vals else np.array([0.0, 1.0])
+        if meta["symmetric"]:
+            vmax = float(np.percentile(np.abs(all_v), 99.5)) or 1.0
+            vmin = -vmax
+        else:
+            vmin = meta["vmin"] if meta["vmin"] is not None else float(np.percentile(all_v, 0.5))
+            vmax = meta["vmax"] if meta["vmax"] is not None else float(np.percentile(all_v, 99.5))
+            if fname == "d_phase_field" and float(np.max(all_v)) < 0.05:
+                vmax = max(float(np.max(all_v)), 1e-4)
+            if vmax <= vmin:
+                vmax = vmin + 1e-6
+        col_limits[fname] = (vmin, vmax)
+
+    triang = mtri.Triangulation(coords[:, 0], coords[:, 1], tris)
+    fig, axes = plt.subplots(n_rows, n_cols, figsize=(7.48, max(2.0 * n_rows + 0.65, 3.0)), squeeze=False, sharex=True, sharey=True)
+
+    panel_idx = 0
+    mappables = [None] * n_cols
+    for r, tidx in enumerate(time_indices):
+        t_val = fdict[first_key][tidx][0]
+        d_arr = fdict["d_phase_field"][tidx][1] if "d_phase_field" in fdict else None
+        for c, fname in enumerate(field_names):
+            ax = axes[r, c]
+            meta = _FIELD_META.get(fname, {"title": fname, "cmap": "viridis"})
+            vmin, vmax = col_limits[fname]
+            levels = np.linspace(vmin, vmax, 64)
+            arr = np.clip(fdict[fname][tidx][1], vmin, vmax)
+            cf = ax.tricontourf(triang, arr, levels=levels, cmap=meta["cmap"], extend="both")
+            mappables[c] = cf
+            if fname != "d_phase_field" and d_arr is not None and float(np.max(d_arr)) > 0.85:
+                ax.tricontour(triang, d_arr, levels=[0.85], colors="white", linewidths=0.75)
+
+            ax.set_aspect("equal")
+            if xlim is not None:
+                ax.set_xlim(*xlim)
+            if ylim is not None:
+                ax.set_ylim(*ylim)
+            _enable_minor_ticks(ax)
+            _panel_label(ax, f"({chr(ord('a') + panel_idx)})", x=0.03, y=0.95)
+            panel_idx += 1
+
+            if c == 0:
+                ax.set_ylabel(rf"$t = {t_val:.2f}\ \mathrm{{s}}$" + "\n" + r"$y$ [mm]", fontsize=8.0)
+            if r == n_rows - 1:
+                ax.set_xlabel(r"$x$ [mm]", fontsize=8.5)
+
+    fig.subplots_adjust(left=0.10, right=0.985, bottom=0.08, top=0.84, wspace=0.08, hspace=0.12)
+    for c, fname in enumerate(field_names):
+        meta = _FIELD_META.get(fname, {"title": fname})
+        pos = axes[0, c].get_position()
+        cax = fig.add_axes([pos.x0, pos.y1 + 0.025, pos.width, 0.024])
+        cb = fig.colorbar(mappables[c], cax=cax, orientation="horizontal")
+        cb.ax.xaxis.set_ticks_position("top")
+        cb.ax.xaxis.set_label_position("top")
+        cb.set_label(meta["title"], fontsize=8.5, labelpad=4)
+        cb.ax.tick_params(labelsize=7.0, length=2.5, direction="in")
+        cb.locator = plt.MaxNLocator(nbins=4)
+        cb.update_ticks()
+
+    _save_fig(fig, out_prefix)
+
+
+# ---------------------------------------------------------------------------
+# Figure 3: NIST Validation & Blind Frequency Prediction + ASME B31.12
+# ---------------------------------------------------------------------------
 def plot_fig3_nist_validation(
     sim_csvs: dict,
     nist_csv: str = None,
     R_ratio: float = 0.5,
+    grade_label: str = "API 5L X52",
     out_prefix: str = "figures/fig3_validation",
 ):
     """
     sim_csvs: dict like {"Air (cal.)": "path", "5.5 MPa, 1 Hz (cal.)": "path",
                          "5.5 MPa, 0.1 Hz (blind)": "path", ...}
     """
-    os.makedirs(os.path.dirname(out_prefix) or ".", exist_ok=True)
-    fig, ax = plt.subplots(figsize=(4.2, 3.3))
+    fig, ax = plt.subplots(figsize=(4.6, 3.6))
 
-    for label, path in sim_csvs.items():
+    all_dK = []
+    for i, (label, path) in enumerate(sim_csvs.items()):
         res = extract_paris_curve(path)
-        ls = "--" if "blind" in label.lower() else "-"
-        ax.loglog(res["dK"], res["da_dN"], linestyle=ls, marker="o", markersize=3, label=label)
+        all_dK.extend(res["dK"].tolist())
+        is_blind = "blind" in label.lower()
+        color = PALETTE[i % len(PALETTE)]
+        ax.loglog(
+            res["dK"], res["da_dN"],
+            linestyle="--" if is_blind else "-",
+            color=color,
+            marker=MARKERS[i % len(MARKERS)],
+            markerfacecolor="white" if is_blind else color,
+            markeredgewidth=1.0,
+            markersize=4.2,
+            label=label,
+        )
 
     if nist_csv and os.path.exists(nist_csv):
         exp_df = pd.read_csv(nist_csv)
-        for grp, sub in exp_df.groupby("condition"):
-            ax.loglog(sub["dK"], sub["da_dN"], linestyle="none", marker="s",
-                      markersize=4, alpha=0.75, label=f"NIST {grp}")
+        for j, (grp, sub) in enumerate(exp_df.groupby("condition")):
+            ax.loglog(
+                sub["dK"], sub["da_dN"],
+                linestyle="none",
+                marker="D",
+                markersize=4.0,
+                color=PALETTE[j % len(PALETTE)],
+                alpha=0.65,
+                label=f"NIST {grp}",
+            )
 
-    dK_ref = np.logspace(np.log10(6.0), np.log10(35.0), 80)
-    ax.loglog(dK_ref, asme_b3112_upper_bound_dadN(dK_ref, R_ratio),
-              "k:", linewidth=1.8, label="ASME B31.12 Master Curve")
+    dK_min = min(all_dK) * 0.85 if all_dK else 6.0
+    dK_max = max(all_dK) * 1.15 if all_dK else 35.0
+    dK_ref = np.logspace(np.log10(max(dK_min, 4.0)), np.log10(max(dK_max, 35.0)), 100)
+    asme_rate = asme_b3112_upper_bound_dadN(dK_ref, R_ratio)
+    ax.loglog(dK_ref, asme_rate, color="#111111", linestyle="-.", linewidth=1.8, label=rf"ASME B31.12 ($R={R_ratio}$)")
+    ax.fill_between(dK_ref, asme_rate, asme_rate * 2.2, color="#111111", alpha=0.06)
 
-    ax.set_xlabel(r"Stress intensity factor range, $\Delta K$ [$\mathrm{MPa}\sqrt{\mathrm{m}}$]")
-    ax.set_ylabel(r"Fatigue crack growth rate, $da/dN$ [mm/cycle]")
-    ax.grid(True, which="both", linestyle="--", alpha=0.35)
-    ax.legend(frameon=False, loc="lower right")
-    fig.savefig(f"{out_prefix}.pdf")
-    fig.savefig(f"{out_prefix}.png")
-    plt.close(fig)
+    ax.set_xlabel(r"Stress intensity factor range, $\Delta K\ [\mathrm{MPa}\sqrt{\mathrm{m}}]$")
+    ax.set_ylabel(r"Fatigue crack growth rate, $da/dN\ [\mathrm{mm/cycle}]$")
+    ax.set_title(rf"{grade_label} C(T) validation & blind frequency prediction")
+    ax.grid(True, which="both")
+    _enable_minor_ticks(ax, logx=True, logy=True)
+    ax.legend(loc="lower right", ncol=1)
+
+    fig.tight_layout()
+    _save_fig(fig, out_prefix)
 
 
+# ---------------------------------------------------------------------------
+# Figure 4: Universal Dimensionless Regime Map (Manuscript Section 4.3)
+# ---------------------------------------------------------------------------
 def plot_fig4_regime_map(
     sweep_csvs: list,
     air_csv: str,
     dK_eval: float = 15.0,
+    sweep_labels: list = None,
     out_prefix: str = "figures/fig4_regime_map",
 ):
-    os.makedirs(os.path.dirname(out_prefix) or ".", exist_ok=True)
+    """
+    Double-column 2-panel figure:
+      (a) Universal collapse of normalized acceleration vs. Pi = D_L / (f * l_p^2)
+      (b) Crack-length a(N) trajectories across regimes with peak H2 inset
+    """
     air_res = extract_paris_curve(air_csv)
     rate_air = air_res["C"] * (dK_eval ** air_res["m"])
 
     sweep_res = [extract_paris_curve(p) for p in sweep_csvs]
+    order = np.argsort([r["Pi"] for r in sweep_res])
+    sweep_csvs = [sweep_csvs[i] for i in order]
+    sweep_res = [sweep_res[i] for i in order]
+    if sweep_labels:
+        sweep_labels = [sweep_labels[i] for i in order]
+
     Pis = np.array([r["Pi"] for r in sweep_res])
     accels = np.array([(r["C"] * (dK_eval ** r["m"])) / rate_air for r in sweep_res])
 
-    fig, ax = plt.subplots(figsize=(4.2, 3.0))
-    ax.axvspan(1e-4, 0.1, color="#e8f1fa", alpha=0.6, label=r"Diffusion-starved ($\Pi \ll 1$)")
-    ax.axvspan(0.1, 10.0, color="#fff3cd", alpha=0.6, label=r"Transition ($\Pi \sim 1$)")
-    ax.axvspan(10.0, 1e4, color="#f8d7da", alpha=0.5, label=r"Saturated ($\Pi \gg 1$)")
-    ax.semilogx(Pis, accels, "ko-", markersize=5, label=rf"Phase-field ($\Delta K={dK_eval}$)")
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.48, 3.15))
 
-    ax.set_xlabel(r"Dimensionless Damköhler number, $\Pi = D_L / (f r_p^2)$")
-    ax.set_ylabel(r"Normalized acceleration, $(da/dN)_{\mathrm{H}_2} / (da/dN)_{\mathrm{air}}$")
-    ax.set_xlim(min(Pis) * 0.5, max(Pis) * 2.0)
-    ax.grid(True, which="both", linestyle="--", alpha=0.35)
-    ax.legend(frameon=False, loc="upper left")
-    fig.savefig(f"{out_prefix}.pdf")
-    fig.savefig(f"{out_prefix}.png")
-    plt.close(fig)
+    # Panel (a): Universal Damkohler master curve
+    xlo = min(float(np.min(Pis)) * 0.4, 1e-3)
+    xhi = max(float(np.max(Pis)) * 2.5, 1e3)
+    ax1.axvspan(xlo, 0.1, color="#DCEAF7", alpha=0.55, label=r"Diffusion-starved ($\Pi \ll 1$)")
+    ax1.axvspan(0.1, 10.0, color="#FFF3CD", alpha=0.55, label=r"Transition ($\Pi \sim 1$)")
+    ax1.axvspan(10.0, xhi, color="#FADBD8", alpha=0.45, label=r"Saturated ($\Pi \gg 1$)")
+    ax1.axhline(1.0, color="#555555", linestyle=":", linewidth=1.1, label="Air baseline")
+
+    ax1.semilogx(
+        Pis, accels, color="#111111", marker="o", markerfacecolor="#0072B2",
+        markersize=5.2, linewidth=1.6, label=rf"Phase-field ($\Delta K={dK_eval:g}$)"
+    )
+    ax1.set_xlim(xlo, xhi)
+    ax1.set_xlabel(r"Dimensionless Damköhler number, $\Pi = D_L / (f \ell_p^2)$")
+    ax1.set_ylabel(r"Acceleration, $(da/dN)_{\mathrm{H}_2} / (da/dN)_{\mathrm{air}}$")
+    ax1.grid(True, which="both")
+    _enable_minor_ticks(ax1, logx=True, logy=False)
+    ax1.legend(loc="upper left", fontsize=7.0)
+    _panel_label(ax1, "(a)")
+
+    # Panel (b): Crack length evolution + peak c_max inset
+    axins = inset_axes(ax2, width="43%", height="40%", loc="upper left", borderpad=1.8)
+    for i, path in enumerate(sweep_csvs):
+        df = pd.read_csv(path)
+        lbl = sweep_labels[i] if sweep_labels else rf"$\Pi = {sweep_res[i]['Pi']:.1e}$"
+        col = PALETTE[i % len(PALETTE)]
+        ax2.plot(df["cycle"], df["a_mm"], color=col, linewidth=1.5, label=lbl)
+        axins.plot(df["cycle"], df["c_max_norm"], color=col, linewidth=1.1)
+
+    ax2.set_xlabel(r"Cycle number, $N$")
+    ax2.set_ylabel(r"Effective crack length, $a$ [mm]")
+    ax2.grid(True)
+    _enable_minor_ticks(ax2)
+    ax2.legend(loc="lower right", fontsize=6.8)
+    _panel_label(ax2, "(b)", x=0.02, y=0.96)
+
+    axins.set_xlabel(r"$N$", fontsize=6.5, labelpad=1)
+    axins.set_ylabel(r"$c_{\max}/c_{\mathrm{env}}$", fontsize=6.5, labelpad=1)
+    axins.tick_params(labelsize=6.0, length=2.0, direction="in")
+    axins.grid(True, alpha=0.3)
+
+    fig.tight_layout()
+    _save_fig(fig, out_prefix)
 
 
+# ---------------------------------------------------------------------------
+# Figure 5: Quantitative HEDE vs. HELP Mechanism Decomposition (Section 4.4)
+# ---------------------------------------------------------------------------
 def plot_fig5_hede_help(
     air_csv: str,
     ep_hede_csv: str,
     ep_hede_help_csv: str,
+    elastic_hede_csv: str = None,
     dK_list=(10.0, 15.0, 20.0, 25.0),
     out_prefix: str = "figures/fig5_hede_help",
 ):
-    os.makedirs(os.path.dirname(out_prefix) or ".", exist_ok=True)
+    """
+    Double-column 2-panel figure:
+      (a) Paris curves across Air, elastic_hede (optional), ep_hede, and ep_hede_help
+      (b) Stacked HEDE % vs. HELP % bar chart with acceleration factors annotated
+    """
     air_r = extract_paris_curve(air_csv)
     hede_r = extract_paris_curve(ep_hede_csv)
     tot_r = extract_paris_curve(ep_hede_help_csv)
 
-    hede_pcts, help_pcts = [], []
+    hede_pcts, help_pcts, accels = [], [], []
     for dK in dK_list:
         d = decompose_hede_help(air_r, hede_r, tot_r, dK)
         hede_pcts.append(d["HEDE_percent"])
         help_pcts.append(d["HELP_percent"])
+        accels.append(d["accel_factor"])
 
-    fig, ax = plt.subplots(figsize=(3.5, 2.7))
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.48, 3.05))
+
+    # Panel (a): Paris mechanism curves
+    dK_grid = np.logspace(np.log10(min(dK_list) * 0.85), np.log10(max(dK_list) * 1.15), 80)
+    r_air = air_r["C"] * (dK_grid ** air_r["m"])
+    r_hede = hede_r["C"] * (dK_grid ** hede_r["m"])
+    r_tot = tot_r["C"] * (dK_grid ** tot_r["m"])
+
+    ax1.loglog(dK_grid, r_air, color="#444444", linestyle=":", linewidth=1.6, label="Air baseline")
+    if elastic_hede_csv and os.path.exists(elastic_hede_csv):
+        el_r = extract_paris_curve(elastic_hede_csv)
+        ax1.loglog(dK_grid, el_r["C"] * (dK_grid ** el_r["m"]), color="#009E73", linestyle="-.", linewidth=1.4, label=r"Elastic + HEDE")
+    ax1.loglog(dK_grid, r_hede, color="#0072B2", linestyle="--", linewidth=1.7, label=r"EP + HEDE ($\xi_p = 0$)")
+    ax1.loglog(dK_grid, r_tot, color="#D55E00", linestyle="-", linewidth=1.8, label=r"EP + HEDE + HELP ($\xi_p > 0$)")
+    ax1.fill_between(dK_grid, r_air, r_hede, color="#0072B2", alpha=0.12)
+    ax1.fill_between(dK_grid, r_hede, r_tot, color="#D55E00", alpha=0.14)
+
+    ax1.set_xlabel(r"$\Delta K\ [\mathrm{MPa}\sqrt{\mathrm{m}}]$")
+    ax1.set_ylabel(r"$da/dN\ [\mathrm{mm/cycle}]$")
+    ax1.grid(True, which="both")
+    _enable_minor_ticks(ax1, logx=True, logy=True)
+    ax1.legend(loc="lower right", fontsize=7.2)
+    _panel_label(ax1, "(a)")
+
+    # Panel (b): Stacked percentage bar decomposition
     x = np.arange(len(dK_list))
-    ax.bar(x, hede_pcts, width=0.55, color="#1f4e79", label="HEDE contribution")
-    ax.bar(x, help_pcts, width=0.55, bottom=hede_pcts, color="#d95f02", label="HELP contribution")
-    ax.set_xticks(x)
-    ax.set_xticklabels([f"{k:.0f}" for k in dK_list])
-    ax.set_xlabel(r"$\Delta K$ [$\mathrm{MPa}\sqrt{\mathrm{m}}$]")
-    ax.set_ylabel("Share of H$_2$ acceleration [%]")
-    ax.set_ylim(0, 105)
-    ax.legend(frameon=False, loc="upper right")
-    fig.savefig(f"{out_prefix}.pdf")
-    fig.savefig(f"{out_prefix}.png")
-    plt.close(fig)
+    w = 0.56
+    ax2.bar(x, hede_pcts, width=w, color="#0072B2", edgecolor="#1A1A1A", linewidth=0.6, label="HEDE contribution")
+    ax2.bar(x, help_pcts, width=w, bottom=hede_pcts, color="#D55E00", edgecolor="#1A1A1A", linewidth=0.6, label="HELP contribution")
+
+    for xi, hp, lp, af in zip(x, hede_pcts, help_pcts, accels):
+        if hp >= 12:
+            ax2.text(xi, hp / 2.0, f"{hp:.0f}%", ha="center", va="center", color="white", fontsize=7.5, fontweight="bold")
+        if lp >= 12:
+            ax2.text(xi, hp + lp / 2.0, f"{lp:.0f}%", ha="center", va="center", color="white", fontsize=7.5, fontweight="bold")
+        ax2.text(xi, 102.0, rf"$\times${af:.1f}", ha="center", va="bottom", color="#222222", fontsize=7.5, fontweight="bold")
+
+    ax2.set_xticks(x)
+    ax2.set_xticklabels([f"{k:g}" for k in dK_list])
+    ax2.set_xlabel(r"$\Delta K\ [\mathrm{MPa}\sqrt{\mathrm{m}}]$")
+    ax2.set_ylabel(r"Share of $\mathrm{H}_2$ acceleration [%]")
+    ax2.set_ylim(0, 118)
+    ax2.grid(True, axis="y")
+    ax2.legend(loc="upper right", ncol=2, fontsize=7.2)
+    _panel_label(ax2, "(b)")
+
+    fig.tight_layout()
+    _save_fig(fig, out_prefix)
 
 
+# ---------------------------------------------------------------------------
+# Figure 6: Physics-Derived Modified Paris' Law (Section 4.3, Eqs. 15-16)
+# ---------------------------------------------------------------------------
 def plot_fig6_modified_paris(
     sweep_csvs: list,
     air_csv: str,
     out_prefix: str = "figures/fig6_modified_paris",
 ):
-    os.makedirs(os.path.dirname(out_prefix) or ".", exist_ok=True)
     air_r = extract_paris_curve(air_csv)
     sweep_r = [extract_paris_curve(p) for p in sweep_csvs]
     fit = fit_modified_paris_law(sweep_r, air_r["C"], air_r["m"])
 
     Pis = np.array([r["Pi"] for r in sweep_r])
-    Pi_grid = np.logspace(np.log10(min(Pis) * 0.5), np.log10(max(Pis) * 2.0), 200)
+    Pi_grid = np.logspace(np.log10(min(Pis) * 0.4), np.log10(max(Pis) * 2.5), 250)
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.2, 2.8))
-    ax1.semilogx(Pis, [np.log10(r["C"]) for r in sweep_r], "ko", label="FEM")
+    dC_sat, Pi_c_C, k_C = fit["C_sigmoid_params"]
+    dm_sat, Pi_c_m, k_m = fit["m_sigmoid_params"]
+    r2_C = fit.get("r2_C", 1.0)
+    r2_m = fit.get("r2_m", 1.0)
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.48, 3.05))
+
+    # Panel (a): log10 C_eff(Pi)
+    ax1.axhline(fit["log10_C_air"], color="#777777", linestyle=":", linewidth=1.1, label="Air limit")
+    ax1.axhline(fit["log10_C_air"] + dC_sat, color="#777777", linestyle="--", linewidth=1.0, label="Saturated limit")
+    ax1.axvline(Pi_c_C, color="#009E73", linestyle="-.", linewidth=1.0, alpha=0.8)
+    ax1.semilogx(Pis, [np.log10(r["C"]) for r in sweep_r], "o", color="#111111", markersize=5.0, label="Phase-field FEM")
     ax1.semilogx(Pi_grid, sigmoid_paris(Pi_grid, fit["log10_C_air"], *fit["C_sigmoid_params"]),
-                 "r-", label="Modified Paris fit")
-    ax1.set_xlabel(r"$\Pi = D_L / (f r_p^2)$")
+                 color="#D55E00", linewidth=1.8, label=rf"Modified Paris ($R^2={r2_C:.3f}$)")
+    ax1.set_xlabel(r"Dimensionless number, $\Pi = D_L / (f \ell_p^2)$")
     ax1.set_ylabel(r"$\log_{10} C_{\mathrm{eff}}(\Pi)$")
-    ax1.grid(True, which="both", linestyle="--", alpha=0.35)
-    ax1.legend(frameon=False)
+    ax1.grid(True, which="both")
+    _enable_minor_ticks(ax1, logx=True, logy=False)
+    ax1.legend(loc="lower right", fontsize=7.0)
+    _panel_label(ax1, "(a)")
 
-    ax2.semilogx(Pis, [r["m"] for r in sweep_r], "ko", label="FEM")
+    # Panel (b): m_eff(Pi)
+    ax2.axhline(fit["m_air"], color="#777777", linestyle=":", linewidth=1.1, label="Air limit")
+    ax2.axhline(fit["m_air"] + dm_sat, color="#777777", linestyle="--", linewidth=1.0, label="Saturated limit")
+    ax2.axvline(Pi_c_m, color="#009E73", linestyle="-.", linewidth=1.0, alpha=0.8)
+    ax2.semilogx(Pis, [r["m"] for r in sweep_r], "s", color="#111111", markersize=5.0, label="Phase-field FEM")
     ax2.semilogx(Pi_grid, sigmoid_paris(Pi_grid, fit["m_air"], *fit["m_sigmoid_params"]),
-                 "b-", label="Modified Paris fit")
-    ax2.set_xlabel(r"$\Pi = D_L / (f r_p^2)$")
+                 color="#0072B2", linewidth=1.8, label=rf"Modified Paris ($R^2={r2_m:.3f}$)")
+    ax2.set_xlabel(r"Dimensionless number, $\Pi = D_L / (f \ell_p^2)$")
     ax2.set_ylabel(r"Paris exponent, $m_{\mathrm{eff}}(\Pi)$")
-    ax2.grid(True, which="both", linestyle="--", alpha=0.35)
-    ax2.legend(frameon=False)
+    ax2.grid(True, which="both")
+    _enable_minor_ticks(ax2, logx=True, logy=False)
+    ax2.legend(loc="lower right", fontsize=7.0)
+    _panel_label(ax2, "(b)")
 
     fig.tight_layout()
-    fig.savefig(f"{out_prefix}.pdf")
-    fig.savefig(f"{out_prefix}.png")
-    plt.close(fig)
+    _save_fig(fig, out_prefix)
     return fit

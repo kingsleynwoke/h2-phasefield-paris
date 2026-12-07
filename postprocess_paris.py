@@ -18,6 +18,11 @@ def extract_paris_curve(csv_path: str):
 
     da_dN = np.gradient(a, N)
     valid = (da_dN > 1e-9) & (dK > 0)
+    if np.sum(valid) < 2:
+        raise ValueError(
+            f"Not enough active crack-growth points in {csv_path} to fit Paris' Law "
+            f"(found {int(np.sum(valid))} points with da/dN > 1e-9)."
+        )
     log_dK = np.log10(dK[valid])
     log_dadN = np.log10(da_dN[valid])
 
@@ -43,11 +48,20 @@ def fit_modified_paris_law(sweep_results: list, C_air: float, m_air: float):
         lambda Pi, dm, Pic, k: sigmoid_paris(Pi, m_air, dm, Pic, k),
         Pis, ms, p0=[0.5, 1.0, 1.0], bounds=([-2.0, 1e-5, 0.2], [4.0, 1e5, 5.0])
     )
+    pred_C = sigmoid_paris(Pis, np.log10(C_air), *popt_C)
+    pred_m = sigmoid_paris(Pis, m_air, *popt_m)
+    ss_tot_C = float(np.sum((log_Cs - np.mean(log_Cs)) ** 2))
+    ss_tot_m = float(np.sum((ms - np.mean(ms)) ** 2))
+    r2_C = 1.0 - float(np.sum((log_Cs - pred_C) ** 2)) / ss_tot_C if ss_tot_C > 0 else 1.0
+    r2_m = 1.0 - float(np.sum((ms - pred_m) ** 2)) / ss_tot_m if ss_tot_m > 0 else 1.0
+
     return {
         "log10_C_air": float(np.log10(C_air)),
         "m_air": float(m_air),
         "C_sigmoid_params": popt_C.tolist(),
         "m_sigmoid_params": popt_m.tolist(),
+        "r2_C": float(r2_C),
+        "r2_m": float(r2_m),
     }
 
 

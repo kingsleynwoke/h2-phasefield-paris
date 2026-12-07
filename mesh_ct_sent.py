@@ -74,9 +74,9 @@ def build_sent_mesh(
 
 
 def build_ct_mesh(
-    W: float = 50.8,           # mm (2-inch standard ASTM E647 C(T) specimen)
-    a0: float = 15.24,         # mm (a0 / W = 0.30 from load line x = 0)
-    lc_coarse: float = 2.0,
+    W: float = 25.4,           # mm (1-inch ASTM E647 C(T) specimen matching manuscript Sec. 3)
+    a0: float = 6.35,          # mm (a0 / W = 0.25 from load line x = 0)
+    lc_coarse: float = 1.5,
     lc_fine: float = 0.0125,   # ell / 4 for ell = 0.05 mm
     band_half_y: float = 0.35,
 ):
