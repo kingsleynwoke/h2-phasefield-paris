@@ -125,6 +125,7 @@ def run_h2_fatigue(
     save_every_cycles: int = 1,
     resume: bool = True,         # Auto-load last saved step checkpoint & continue
     checkpoint_path: str = None,
+    alpha_T_val: float = None,   # Optional Carrara fatigue threshold [N/mm^2] (default Gc0 / (12*ell))
 ):
     eps_2d, miehe_split, theta_b_lm, oriani_trap, f_fat = get_ufl_constitutive()
 
@@ -154,7 +155,8 @@ def run_h2_fatigue(
     ell_c = fem.Constant(domain, PETSc.ScalarType(cfg.ell))
     D_c = fem.Constant(domain, PETSc.ScalarType(cfg.D_L))
     vh_rt_c = fem.Constant(domain, PETSc.ScalarType(VH_OVER_RT))
-    alpha_T = fem.Constant(domain, PETSc.ScalarType(cfg.Gc0 / (12.0 * cfg.ell)))
+    alpha_T_num = alpha_T_val if alpha_T_val is not None else (cfg.Gc0 / (12.0 * cfg.ell))
+    alpha_T = fem.Constant(domain, PETSc.ScalarType(alpha_T_num))
 
     dt_val = 1.0 / (freq_Hz * steps_per_cycle)
     dt = fem.Constant(domain, PETSc.ScalarType(dt_val))
