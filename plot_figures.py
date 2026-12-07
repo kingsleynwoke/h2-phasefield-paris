@@ -249,33 +249,124 @@ def plot_fig1_convergence(
 _FIELD_META = {
     "d_phase_field": {
         "title": r"Phase field, $d$",
-        "cmap": "inferno_r",
+        "cmap": "coolwarm",
         "vmin": 0.0,
         "vmax": 1.0,
         "symmetric": False,
     },
     "c_L_normalized": {
-        "title": r"Normalized hydrogen, $c_L / c_{\mathrm{env}}$",
-        "cmap": "turbo",
-        "vmin": 0.0,
+        "title": r"Hydrogen, $c_L / c_{\mathrm{env}}$",
+        "cmap": "coolwarm",
+        "vmin": None,
         "vmax": None,
         "symmetric": False,
     },
     "sigma_h_MPa": {
-        "title": r"Hydrostatic stress, $\sigma_h$ [MPa]",
+        "title": r"Hydrostatic, $\sigma_h$ [MPa]",
         "cmap": "RdBu_r",
         "vmin": None,
         "vmax": None,
         "symmetric": True,
     },
     "eq_plastic_strain": {
-        "title": r"Eq. plastic strain, $\bar{\varepsilon}^p$",
-        "cmap": "magma",
+        "title": r"Plastic strain, $\bar{\varepsilon}^p$",
+        "cmap": "YlOrRd",
         "vmin": 0.0,
         "vmax": None,
         "symmetric": False,
     },
 }
+
+
+def _compute_field_limits(field_names, array_lists):
+    """Compute crisp, non-degenerate color limits for each field column."""
+    col_limits = {}
+    for fname in field_names:
+        meta = _FIELD_META.get(fname, {"vmin": None, "vmax": None, "symmetric": False})
+        vals = array_lists.get(fname, [])
+        if not vals:
+            col_limits[fname] = (0.0, 1.0)
+            continue
+        all_v = np.concatenate([v.ravel() for v in vals])
+        if meta["symmetric"]:
+            vmax = float(np.percentile(np.abs(all_v), 99.5)) or 1.0
+            vmin = -vmax
+        else:
+            vmin = meta["vmin"] if meta["vmin"] is not None else float(np.percentile(all_v, 0.5))
+            vmax = meta["vmax"] if meta["vmax"] is not None else float(np.percentile(all_v, 99.5))
+            if fname == "d_phase_field" and float(np.max(all_v)) < 0.05:
+                vmax = max(float(np.max(all_v)), 1e-4)
+            if fname == "c_L_normalized":
+                vmin = float(np.min(all_v))
+                vmax = float(np.max(all_v))
+            if vmax <= vmin:
+                vmax = vmin + max(abs(vmin) * 0.05, 1e-4)
+        col_limits[fname] = (vmin, vmax)
+    return col_limits
+
+
+def _format_cbar_ticks(vmin: float, vmax: float, n_ticks: int = 4):
+    """Return evenly spaced ticks and clean compact labels that never collide."""
+    ticks = np.linspace(vmin, vmax, n_ticks)
+    span = abs(vmax - vmin)
+    if span >= 50:
+        labels = [f"{t:.0f}" for t in ticks]
+    elif span >= 2:
+        labels = [f"{t:.1f}" for t in ticks]
+    elif span >= 0.05:
+        labels = [f"{t:.2f}" for t in ticks]
+    else:
+        labels = [f"{t:.3f}" for t in ticks]
+    return ticks, labels
+
+
+def _layout_contour_grid(n_rows: int, n_cols: int, xlim, ylim, fig_w: float = 7.48):
+    """
+    Compute exact figure height and margins from the data aspect ratio so
+    equal-aspect subplots have tight, uniform spacing with zero dead whitespace.
+    """
+    aspect = (ylim[1] - ylim[0]) / max(xlim[1] - xlim[0], 1e-9)
+    left_in = 0.68
+    right_in = 0.14
+    wspace_in = 0.16
+    hspace_in = 0.14
+    top_in = 0.72
+    bot_in = 0.44
+
+    col_w_in = (fig_w - left_in - right_in - (n_cols - 1) * wspace_in) / n_cols
+    row_h_in = col_w_in * aspect
+    fig_h = top_in + bot_in + n_rows * row_h_in + (n_rows - 1) * hspace_in
+
+    margins = dict(
+        left=left_in / fig_w,
+        right=1.0 - right_in / fig_w,
+        bottom=bot_in / fig_h,
+        top=1.0 - top_in / fig_h,
+        wspace=wspace_in / col_w_in,
+        hspace=hspace_in / row_h_in,
+    )
+    cbar_h = 0.11 / fig_h
+    cbar_gap = 0.10 / fig_h
+    return fig_w, fig_h, margins, cbar_h, cbar_gap
+
+
+def _add_top_colorbars(fig, axes, field_names, mappables, col_limits, cbar_h, cbar_gap):
+    for c, fname in enumerate(field_names):
+        if mappables[c] is None:
+            continue
+        meta = _FIELD_META.get(fname, {"title": fname})
+        vmin, vmax = col_limits[fname]
+        pos = axes[0, c].get_position()
+        cax = fig.add_axes([pos.x0, pos.y1 + cbar_gap, pos.width, cbar_h])
+        cb = fig.colorbar(mappables[c], cax=cax, orientation="horizontal")
+        ticks, labels = _format_cbar_ticks(vmin, vmax, n_ticks=4)
+        cb.set_ticks(ticks)
+        cb.set_ticklabels(labels)
+        cb.ax.xaxis.set_ticks_position("top")
+        cb.ax.xaxis.set_label_position("top")
+        cb.set_label(meta["title"], fontsize=8.0, labelpad=4)
+        cb.ax.tick_params(labelsize=6.8, length=2.2, pad=2, direction="in")
+        cb.outline.set_linewidth(0.7)
 
 
 def plot_fig2_multifield_contours(
@@ -305,30 +396,17 @@ def plot_fig2_multifield_contours(
 
     n_rows = len(loaded)
     n_cols = len(field_names)
+    coords0 = loaded[0][1]
+    eff_xlim = xlim if xlim is not None else (float(coords0[:, 0].min()), float(coords0[:, 0].max()))
+    eff_ylim = ylim if ylim is not None else (float(coords0[:, 1].min()), float(coords0[:, 1].max()))
 
-    # Compute consistent color limits per column across all rows
-    col_limits = {}
-    for fname in field_names:
-        meta = _FIELD_META.get(fname, {"title": fname, "cmap": "viridis", "vmin": None, "vmax": None, "symmetric": False})
-        vals = [fdict[fname][time_index][1] for _, _, _, fdict in loaded if fname in fdict and fdict[fname]]
-        if not vals:
-            col_limits[fname] = (0.0, 1.0)
-            continue
-        all_v = np.concatenate([v.ravel() for v in vals])
-        if meta["symmetric"]:
-            vmax = float(np.percentile(np.abs(all_v), 99.5)) or 1.0
-            vmin = -vmax
-        else:
-            vmin = meta["vmin"] if meta["vmin"] is not None else float(np.percentile(all_v, 0.5))
-            vmax = meta["vmax"] if meta["vmax"] is not None else float(np.percentile(all_v, 99.5))
-            if fname == "d_phase_field" and float(np.max(all_v)) < 0.05:
-                vmax = max(float(np.max(all_v)), 1e-4)
-            if vmax <= vmin:
-                vmax = vmin + 1e-6
-        col_limits[fname] = (vmin, vmax)
+    array_lists = {
+        fname: [fdict[fname][time_index][1] for _, _, _, fdict in loaded if fname in fdict and fdict[fname]]
+        for fname in field_names
+    }
+    col_limits = _compute_field_limits(field_names, array_lists)
 
-    fig_w = 7.48
-    fig_h = max(2.2 * n_rows + 0.65, 3.0)
+    fig_w, fig_h, margins, cbar_h, cbar_gap = _layout_contour_grid(n_rows, n_cols, eff_xlim, eff_ylim)
     fig, axes = plt.subplots(n_rows, n_cols, figsize=(fig_w, fig_h), squeeze=False, sharex=True, sharey=True)
 
     panel_idx = 0
@@ -345,45 +423,25 @@ def plot_fig2_multifield_contours(
 
             if fname in fdict and fdict[fname]:
                 arr = np.clip(fdict[fname][time_index][1], vmin, vmax)
-                cf = ax.tricontourf(triang, arr, levels=levels, cmap=meta["cmap"], extend="both")
+                cf = ax.tricontourf(triang, arr, levels=levels, cmap=meta["cmap"], extend="neither")
                 mappables[c] = cf
-                # Overlay crisp crack contour d = 0.85 on non-damage fields
                 if fname != "d_phase_field" and d_arr is not None and float(np.max(d_arr)) > 0.85:
-                    ax.tricontour(triang, d_arr, levels=[0.85], colors="white", linewidths=0.75, linestyles="-")
+                    ax.tricontour(triang, d_arr, levels=[0.85], colors="white", linewidths=0.75)
 
             ax.set_aspect("equal")
-            if xlim is not None:
-                ax.set_xlim(*xlim)
-            if ylim is not None:
-                ax.set_ylim(*ylim)
+            ax.set_xlim(*eff_xlim)
+            ax.set_ylim(*eff_ylim)
             _enable_minor_ticks(ax)
-
-            letter = chr(ord("a") + panel_idx)
+            _panel_label(ax, f"({chr(ord('a') + panel_idx)})", x=0.03, y=0.94)
             panel_idx += 1
-            _panel_label(ax, f"({letter})", x=0.03, y=0.95)
 
             if c == 0:
-                ax.set_ylabel(f"{row_label}\n" + r"$y$ [mm]", fontsize=8.0)
+                ax.set_ylabel(f"{row_label}\n" + r"$y$ [mm]", fontsize=7.8)
             if r == n_rows - 1:
                 ax.set_xlabel(r"$x$ [mm]", fontsize=8.5)
 
-    fig.subplots_adjust(left=0.10, right=0.985, bottom=0.08, top=0.84, wspace=0.08, hspace=0.12)
-
-    # Clean shared horizontal colorbar above each column
-    for c, fname in enumerate(field_names):
-        if mappables[c] is None:
-            continue
-        meta = _FIELD_META.get(fname, {"title": fname})
-        pos = axes[0, c].get_position()
-        cax = fig.add_axes([pos.x0, pos.y1 + 0.025, pos.width, 0.024])
-        cb = fig.colorbar(mappables[c], cax=cax, orientation="horizontal")
-        cb.ax.xaxis.set_ticks_position("top")
-        cb.ax.xaxis.set_label_position("top")
-        cb.set_label(meta["title"], fontsize=8.5, labelpad=4)
-        cb.ax.tick_params(labelsize=7.0, length=2.5, direction="in")
-        cb.locator = plt.MaxNLocator(nbins=4)
-        cb.update_ticks()
-
+    fig.subplots_adjust(**margins)
+    _add_top_colorbars(fig, axes, field_names, mappables, col_limits, cbar_h, cbar_gap)
     _save_fig(fig, out_prefix)
 
 
@@ -410,26 +468,18 @@ def plot_fig2_temporal_evolution(
 
     n_rows = len(time_indices)
     n_cols = len(field_names)
+    eff_xlim = xlim if xlim is not None else (float(coords[:, 0].min()), float(coords[:, 0].max()))
+    eff_ylim = ylim if ylim is not None else (float(coords[:, 1].min()), float(coords[:, 1].max()))
 
-    col_limits = {}
-    for fname in field_names:
-        meta = _FIELD_META.get(fname, {"title": fname, "cmap": "viridis", "vmin": None, "vmax": None, "symmetric": False})
-        vals = [fdict[fname][idx][1] for idx in time_indices if fname in fdict and idx < len(fdict[fname])]
-        all_v = np.concatenate([v.ravel() for v in vals]) if vals else np.array([0.0, 1.0])
-        if meta["symmetric"]:
-            vmax = float(np.percentile(np.abs(all_v), 99.5)) or 1.0
-            vmin = -vmax
-        else:
-            vmin = meta["vmin"] if meta["vmin"] is not None else float(np.percentile(all_v, 0.5))
-            vmax = meta["vmax"] if meta["vmax"] is not None else float(np.percentile(all_v, 99.5))
-            if fname == "d_phase_field" and float(np.max(all_v)) < 0.05:
-                vmax = max(float(np.max(all_v)), 1e-4)
-            if vmax <= vmin:
-                vmax = vmin + 1e-6
-        col_limits[fname] = (vmin, vmax)
+    array_lists = {
+        fname: [fdict[fname][idx][1] for idx in time_indices if fname in fdict and idx < len(fdict[fname])]
+        for fname in field_names
+    }
+    col_limits = _compute_field_limits(field_names, array_lists)
 
     triang = mtri.Triangulation(coords[:, 0], coords[:, 1], tris)
-    fig, axes = plt.subplots(n_rows, n_cols, figsize=(7.48, max(2.0 * n_rows + 0.65, 3.0)), squeeze=False, sharex=True, sharey=True)
+    fig_w, fig_h, margins, cbar_h, cbar_gap = _layout_contour_grid(n_rows, n_cols, eff_xlim, eff_ylim)
+    fig, axes = plt.subplots(n_rows, n_cols, figsize=(fig_w, fig_h), squeeze=False, sharex=True, sharey=True)
 
     panel_idx = 0
     mappables = [None] * n_cols
@@ -442,38 +492,25 @@ def plot_fig2_temporal_evolution(
             vmin, vmax = col_limits[fname]
             levels = np.linspace(vmin, vmax, 64)
             arr = np.clip(fdict[fname][tidx][1], vmin, vmax)
-            cf = ax.tricontourf(triang, arr, levels=levels, cmap=meta["cmap"], extend="both")
+            cf = ax.tricontourf(triang, arr, levels=levels, cmap=meta["cmap"], extend="neither")
             mappables[c] = cf
             if fname != "d_phase_field" and d_arr is not None and float(np.max(d_arr)) > 0.85:
                 ax.tricontour(triang, d_arr, levels=[0.85], colors="white", linewidths=0.75)
 
             ax.set_aspect("equal")
-            if xlim is not None:
-                ax.set_xlim(*xlim)
-            if ylim is not None:
-                ax.set_ylim(*ylim)
+            ax.set_xlim(*eff_xlim)
+            ax.set_ylim(*eff_ylim)
             _enable_minor_ticks(ax)
-            _panel_label(ax, f"({chr(ord('a') + panel_idx)})", x=0.03, y=0.95)
+            _panel_label(ax, f"({chr(ord('a') + panel_idx)})", x=0.03, y=0.94)
             panel_idx += 1
 
             if c == 0:
-                ax.set_ylabel(rf"$t = {t_val:.2f}\ \mathrm{{s}}$" + "\n" + r"$y$ [mm]", fontsize=8.0)
+                ax.set_ylabel(rf"$t = {t_val:.2f}\ \mathrm{{s}}$" + "\n" + r"$y$ [mm]", fontsize=7.8)
             if r == n_rows - 1:
                 ax.set_xlabel(r"$x$ [mm]", fontsize=8.5)
 
-    fig.subplots_adjust(left=0.10, right=0.985, bottom=0.08, top=0.84, wspace=0.08, hspace=0.12)
-    for c, fname in enumerate(field_names):
-        meta = _FIELD_META.get(fname, {"title": fname})
-        pos = axes[0, c].get_position()
-        cax = fig.add_axes([pos.x0, pos.y1 + 0.025, pos.width, 0.024])
-        cb = fig.colorbar(mappables[c], cax=cax, orientation="horizontal")
-        cb.ax.xaxis.set_ticks_position("top")
-        cb.ax.xaxis.set_label_position("top")
-        cb.set_label(meta["title"], fontsize=8.5, labelpad=4)
-        cb.ax.tick_params(labelsize=7.0, length=2.5, direction="in")
-        cb.locator = plt.MaxNLocator(nbins=4)
-        cb.update_ticks()
-
+    fig.subplots_adjust(**margins)
+    _add_top_colorbars(fig, axes, field_names, mappables, col_limits, cbar_h, cbar_gap)
     _save_fig(fig, out_prefix)
 
 
