@@ -9,14 +9,19 @@ import json
 import os
 import pandas as pd
 
+import config
+import constitutive
+import mesh_ct_sent
+import solver
+import postprocess_paris
+import plot_figures
+
+for _mod in (config, constitutive, mesh_ct_sent, solver, postprocess_paris, plot_figures):
+    importlib.reload(_mod)
+
 from config import get_steel_preset
 from mesh_ct_sent import build_sent_mesh, build_ct_mesh
 from solver import run_h2_fatigue
-import plot_figures
-import postprocess_paris
-
-importlib.reload(plot_figures)
-importlib.reload(postprocess_paris)
 
 
 def _show_images(*png_paths, width: int = 900):
@@ -42,7 +47,7 @@ def run_calibration(
     """Quick 10-cycle SENT calibration check to verify active crack growth before full studies."""
     os.makedirs(out_dir, exist_ok=True)
     cfg = get_steel_preset("X52", mode="ep_hede_help")
-    domain = build_sent_mesh(lc_fine=cfg.ell / 2.0, band_half_y=0.25, x_fine_max=10.0)
+    domain = build_sent_mesh(lc_fine=cfg.ell / 2.0, band_half_y=0.45, x_fine_max=10.0)
     csv_path = os.path.join(out_dir, "calib_X52_5.5MPa_1Hz.csv")
     xdmf_path = os.path.join(out_dir, "calib_X52_5.5MPa_1Hz.xdmf")
 

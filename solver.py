@@ -129,7 +129,8 @@ def run_h2_fatigue(
 ):
     eps_2d, miehe_split, theta_b_lm, oriani_trap, f_fat = get_ufl_constitutive()
 
-    V_u = fem.functionspace(domain, ("Lagrange", 1, (2,)))
+    V_u = fem.functionspace(domain, ("Lagrange", 2, (2,)))
+    V_u_p1 = fem.functionspace(domain, ("Lagrange", 1, (2,)))
     V_s = fem.functionspace(domain, ("Lagrange", 1))
     V_dg = fem.functionspace(domain, ("DG", 0))
 
@@ -164,6 +165,7 @@ def run_h2_fatigue(
     u_bot = fem.Constant(domain, PETSc.ScalarType(0.0))
 
     u = fem.Function(V_u, name="u_displacement")
+    u_p1 = fem.Function(V_u_p1, name="u_displacement")
     d = fem.Function(V_s, name="d_phase_field")
     d_old = fem.Function(V_s)
     c_norm = fem.Function(V_s, name="c_L_normalized")
@@ -251,26 +253,35 @@ def run_h2_fatigue(
         def solve_mech():
             mech_solver.solve(u)
 
-    # 2. P1 Projections (sigma_h for diffusion + eq_p for smooth ParaView contours)
+    # 2. Regularized P1 Projections (eliminates DG0->P1 Gibbs ringing & stabilizes grad(sigma_h))
     sh_tr, sh_te = ufl.TrialFunction(V_s), ufl.TestFunction(V_s)
+    h_reg_sh = fem.Constant(domain, PETSc.ScalarType(0.5 * cfg.ell))
+    h_reg_ep = fem.Constant(domain, PETSc.ScalarType(0.25 * cfg.ell))
     proj_sh = _make_linear_problem(
-        ufl.inner(sh_tr, sh_te) * ufl.dx, ufl.inner(sigma_h_expr, sh_te) * ufl.dx,
+        (ufl.inner(sh_tr, sh_te) + (h_reg_sh**2) * ufl.inner(ufl.grad(sh_tr), ufl.grad(sh_te))) * ufl.dx,
+        ufl.inner(sigma_h_expr, sh_te) * ufl.dx,
         u=sigma_h_fn, prefix=f"{pfx}sh_"
     )
     proj_eqp = _make_linear_problem(
-        ufl.inner(sh_tr, sh_te) * ufl.dx, ufl.inner(eq_p, sh_te) * ufl.dx,
+        (ufl.inner(sh_tr, sh_te) + (h_reg_ep**2) * ufl.inner(ufl.grad(sh_tr), ufl.grad(sh_te))) * ufl.dx,
+        ufl.inner(eq_p, sh_te) * ufl.dx,
         u=eq_p_p1, prefix=f"{pfx}eqp_"
     )
 
-    # 3. Stress-Assisted Diffusion + Oriani Trapping + Moving Crack-Face BC
+    # 3. Stress-Assisted Diffusion + Oriani Trapping + Peclet Stabilization + Moving Crack-Face BC
     c_tr, q = ufl.TrialFunction(V_s), ufl.TestFunction(V_s)
     trap_cap = oriani_trap(eq_p, c_norm, c_env_sites, cfg.W_B_trap) if cfg.mode != "elastic_hede" else 1.0
     eta_crack = fem.Constant(domain, PETSc.ScalarType(1e4 * cfg.D_L / (cfg.ell**2)))
     crack_mask = ufl.conditional(ufl.ge(d, 0.9), 1.0, 0.0)
 
+    v_drift = -D_c * vh_rt_c * ufl.grad(sigma_h_fn)
+    h_cell = ufl.CellDiameter(domain)
+    v_mag = ufl.sqrt(ufl.inner(v_drift, v_drift) + 1e-30)
+    D_stab = 0.5 * ufl.max_value(v_mag * h_cell - 2.0 * D_c, 0.0)
+
     a_c = (
         trap_cap * (c_tr / dt) * q * ufl.dx
-        + D_c * ufl.inner(ufl.grad(c_tr), ufl.grad(q)) * ufl.dx
+        + (D_c + D_stab) * ufl.inner(ufl.grad(c_tr), ufl.grad(q)) * ufl.dx
         - D_c * vh_rt_c * c_tr * ufl.inner(ufl.grad(sigma_h_fn), ufl.grad(q)) * ufl.dx
         + eta_crack * crack_mask * c_tr * q * ufl.dx
     )
@@ -470,6 +481,19 @@ def run_h2_fatigue(
                 flush=True,
             )
 
+        # Save ParaView/contour snapshots at PEAK tensile load (u = u_max, mid-cycle)
+        cyc_cur = (step - 1) // steps_per_cycle + 1
+        peak_substep = max(steps_per_cycle // 2, 1)
+        if xdmf and (step % steps_per_cycle == peak_substep) and (cyc_cur % save_every_cycles == 0):
+            u_p1.interpolate(u)
+            proj_sh.solve()
+            proj_eqp.solve()
+            xdmf.write_function(u_p1, t_new)
+            xdmf.write_function(d, t_new)
+            xdmf.write_function(c_norm, t_new)
+            xdmf.write_function(sigma_h_fn, t_new)
+            xdmf.write_function(eq_p_p1, t_new)
+
         if step % steps_per_cycle == 0:
             cycle = step // steps_per_cycle
             a_eff = a0 + float(domain.comm.allreduce(fem.assemble_scalar(crack_len_form), op=MPI.SUM))
@@ -485,15 +509,6 @@ def run_h2_fatigue(
                 cycle, a_eff, delta_P_per_B, dK_val, Pi_val,
                 float(np.max(c_norm.x.array)), float(np.max(eq_p.x.array))
             ])
-
-            if xdmf and (cycle % save_every_cycles == 0):
-                proj_sh.solve()
-                proj_eqp.solve()
-                xdmf.write_function(u, t_new)
-                xdmf.write_function(d, t_new)
-                xdmf.write_function(c_norm, t_new)
-                xdmf.write_function(sigma_h_fn, t_new)
-                xdmf.write_function(eq_p_p1, t_new)
 
             if domain.comm.rank == 0:
                 _write_csv(csv_out, rows)
