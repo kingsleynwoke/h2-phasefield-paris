@@ -33,8 +33,16 @@ _SOLVER_COUNTER = 0
 
 
 def _make_linear_problem(a, L, *, bcs=None, u=None, prefix="lin_"):
-    """Compatible with both dolfinx <= 0.9 and dolfinx >= 0.10."""
-    kwargs = {"bcs": bcs or [], "u": u}
+    """Compatible with both dolfinx <= 0.9 and dolfinx >= 0.10 (uses fast MUMPS LU)."""
+    kwargs = {
+        "bcs": bcs or [],
+        "u": u,
+        "petsc_options": {
+            "ksp_type": "preonly",
+            "pc_type": "lu",
+            "pc_factor_mat_solver_type": "mumps",
+        },
+    }
     if _LINEAR_HAS_PREFIX:
         kwargs["petsc_options_prefix"] = prefix
     return LinearProblem(a, L, **kwargs)
@@ -129,8 +137,7 @@ def run_h2_fatigue(
 ):
     eps_2d, miehe_split, theta_b_lm, oriani_trap, f_fat = get_ufl_constitutive()
 
-    V_u = fem.functionspace(domain, ("Lagrange", 2, (2,)))
-    V_u_p1 = fem.functionspace(domain, ("Lagrange", 1, (2,)))
+    V_u = fem.functionspace(domain, ("Lagrange", 1, (2,)))
     V_s = fem.functionspace(domain, ("Lagrange", 1))
     V_dg = fem.functionspace(domain, ("DG", 0))
 
@@ -165,7 +172,6 @@ def run_h2_fatigue(
     u_bot = fem.Constant(domain, PETSc.ScalarType(0.0))
 
     u = fem.Function(V_u, name="u_displacement")
-    u_p1 = fem.Function(V_u_p1, name="u_displacement")
     d = fem.Function(V_s, name="d_phase_field")
     d_old = fem.Function(V_s)
     c_norm = fem.Function(V_s, name="c_L_normalized")
@@ -242,6 +248,7 @@ def run_h2_fatigue(
                 "snes_max_it": 15,
                 "ksp_type": "preonly",
                 "pc_type": "lu",
+                "pc_factor_mat_solver_type": "mumps",
             },
         )
         def solve_mech():
@@ -255,8 +262,8 @@ def run_h2_fatigue(
 
     # 2. Regularized P1 Projections (eliminates DG0->P1 Gibbs ringing & stabilizes grad(sigma_h))
     sh_tr, sh_te = ufl.TrialFunction(V_s), ufl.TestFunction(V_s)
-    h_reg_sh = fem.Constant(domain, PETSc.ScalarType(0.5 * cfg.ell))
-    h_reg_ep = fem.Constant(domain, PETSc.ScalarType(0.25 * cfg.ell))
+    h_reg_sh = fem.Constant(domain, PETSc.ScalarType(0.75 * cfg.ell))
+    h_reg_ep = fem.Constant(domain, PETSc.ScalarType(0.35 * cfg.ell))
     proj_sh = _make_linear_problem(
         (ufl.inner(sh_tr, sh_te) + (h_reg_sh**2) * ufl.inner(ufl.grad(sh_tr), ufl.grad(sh_te))) * ufl.dx,
         ufl.inner(sigma_h_expr, sh_te) * ufl.dx,
@@ -485,10 +492,9 @@ def run_h2_fatigue(
         cyc_cur = (step - 1) // steps_per_cycle + 1
         peak_substep = max(steps_per_cycle // 2, 1)
         if xdmf and (step % steps_per_cycle == peak_substep) and (cyc_cur % save_every_cycles == 0):
-            u_p1.interpolate(u)
             proj_sh.solve()
             proj_eqp.solve()
-            xdmf.write_function(u_p1, t_new)
+            xdmf.write_function(u, t_new)
             xdmf.write_function(d, t_new)
             xdmf.write_function(c_norm, t_new)
             xdmf.write_function(sigma_h_fn, t_new)

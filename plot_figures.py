@@ -445,8 +445,8 @@ def plot_fig2_multifield_contours(
                 norm = _field_norm(fname, vmin, vmax)
                 cf = ax.tricontourf(triang, arr, levels=levels, cmap=meta["cmap"], norm=norm, extend="neither")
                 mappables[c] = cf
-                if fname != "d_phase_field" and d_arr is not None and float(np.max(d_arr)) > 0.85:
-                    ax.tricontour(triang, d_arr, levels=[0.85], colors="#111111", linewidths=0.85)
+                if fname != "d_phase_field" and d_arr is not None and int(np.sum(d_arr > 0.85)) > 15:
+                    ax.tricontour(triang, d_arr, levels=[0.85], colors="#222222", linewidths=0.6, linestyles="--")
 
             ax.set_aspect("equal")
             ax.set_xlim(*eff_xlim)
@@ -516,8 +516,8 @@ def plot_fig2_temporal_evolution(
             norm = _field_norm(fname, vmin, vmax)
             cf = ax.tricontourf(triang, arr, levels=levels, cmap=meta["cmap"], norm=norm, extend="neither")
             mappables[c] = cf
-            if fname != "d_phase_field" and d_arr is not None and float(np.max(d_arr)) > 0.85:
-                ax.tricontour(triang, d_arr, levels=[0.85], colors="#111111", linewidths=0.85)
+            if fname != "d_phase_field" and d_arr is not None and int(np.sum(d_arr > 0.85)) > 15:
+                ax.tricontour(triang, d_arr, levels=[0.85], colors="#222222", linewidths=0.6, linestyles="--")
 
             ax.set_aspect("equal")
             ax.set_xlim(*eff_xlim)
