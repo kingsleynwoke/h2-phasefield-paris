@@ -4,6 +4,7 @@ Master driver script for all 6 Q1 publication figures in Engineering Fracture Me
 Writes ParaView-compatible .xdmf + .h5 files, incremental CSV logs, per-step
 auto-resume checkpoints, and 600 DPI publication figures (PNG + PDF) into `out_dir`.
 """
+import importlib
 import json
 import os
 import pandas as pd
@@ -13,6 +14,9 @@ from mesh_ct_sent import build_sent_mesh, build_ct_mesh
 from solver import run_h2_fatigue
 import plot_figures
 import postprocess_paris
+
+importlib.reload(plot_figures)
+importlib.reload(postprocess_paris)
 
 
 def _show_images(*png_paths, width: int = 900):
@@ -31,8 +35,8 @@ def run_calibration(
     u_max: float = 0.04,
     alpha_T_val: float = 2.0,
     n_cycles: int = 10,
-    xlim=(4.0, 9.0),
-    ylim=(-1.5, 1.5),
+    xlim=(4.7, 6.4),
+    ylim=(-0.6, 0.6),
     resume: bool = True,
 ):
     """Quick 10-cycle SENT calibration check to verify active crack growth before full studies."""

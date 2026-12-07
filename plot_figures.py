@@ -13,14 +13,18 @@ Covers all 6 manuscript figures:
   - Fig. 5: Quantitative HEDE vs. HELP mechanism decomposition
   - Fig. 6: Physics-derived Modified Paris' Law C_eff(Pi), m_eff(Pi) with R^2
 """
+import logging
 import os
 import xml.etree.ElementTree as ET
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 import matplotlib.tri as mtri
+from matplotlib.colors import TwoSlopeNorm
 from matplotlib.ticker import AutoMinorLocator, LogLocator
 from mpl_toolkits.axes_grid1.inset_locator import inset_axes, mark_inset
+
+logging.getLogger("fontTools").setLevel(logging.ERROR)
 
 from postprocess_paris import (
     extract_paris_curve,
@@ -297,15 +301,24 @@ def _compute_field_limits(field_names, array_lists):
             if fname == "d_phase_field" and float(np.max(all_v)) < 0.05:
                 vmax = max(float(np.max(all_v)), 1e-4)
             if fname == "c_L_normalized":
-                vmin = float(np.min(all_v))
-                vmax = float(np.max(all_v))
+                vmin = max(float(np.percentile(all_v, 1.0)), 0.85)
+                vmax = float(np.percentile(all_v, 99.9))
+                if vmax <= 1.01:
+                    vmax = float(np.max(all_v))
             if vmax <= vmin:
                 vmax = vmin + max(abs(vmin) * 0.05, 1e-4)
         col_limits[fname] = (vmin, vmax)
     return col_limits
 
 
-def _format_cbar_ticks(vmin: float, vmax: float, n_ticks: int = 4):
+def _field_norm(fname: str, vmin: float, vmax: float):
+    """Center diverging hydrogen colormap at bulk c_L/c_env = 1.0 so enrichment pops."""
+    if fname == "c_L_normalized" and vmin < 1.0 < vmax:
+        return TwoSlopeNorm(vmin=vmin, vcenter=1.0, vmax=vmax)
+    return None
+
+
+def _format_cbar_ticks(vmin: float, vmax: float, n_ticks: int = 3):
     """Return evenly spaced ticks and clean compact labels that never collide."""
     ticks = np.linspace(vmin, vmax, n_ticks)
     span = abs(vmax - vmin)
@@ -327,10 +340,10 @@ def _layout_contour_grid(n_rows: int, n_cols: int, xlim, ylim, fig_w: float = 7.
     """
     aspect = (ylim[1] - ylim[0]) / max(xlim[1] - xlim[0], 1e-9)
     left_in = 0.68
-    right_in = 0.14
-    wspace_in = 0.16
+    right_in = 0.16
+    wspace_in = 0.24
     hspace_in = 0.14
-    top_in = 0.72
+    top_in = 0.74
     bot_in = 0.44
 
     col_w_in = (fig_w - left_in - right_in - (n_cols - 1) * wspace_in) / n_cols
@@ -357,15 +370,24 @@ def _add_top_colorbars(fig, axes, field_names, mappables, col_limits, cbar_h, cb
         meta = _FIELD_META.get(fname, {"title": fname})
         vmin, vmax = col_limits[fname]
         pos = axes[0, c].get_position()
-        cax = fig.add_axes([pos.x0, pos.y1 + cbar_gap, pos.width, cbar_h])
+        pad = 0.04 * pos.width
+        cax = fig.add_axes([pos.x0 + pad, pos.y1 + cbar_gap, pos.width - 2.0 * pad, cbar_h])
         cb = fig.colorbar(mappables[c], cax=cax, orientation="horizontal")
-        ticks, labels = _format_cbar_ticks(vmin, vmax, n_ticks=4)
+        if fname == "c_L_normalized" and vmin < 1.0 < vmax:
+            ticks = np.array([vmin, 1.0, vmax])
+            labels = [f"{t:.2f}" for t in ticks]
+        else:
+            ticks, labels = _format_cbar_ticks(vmin, vmax, n_ticks=3)
         cb.set_ticks(ticks)
         cb.set_ticklabels(labels)
         cb.ax.xaxis.set_ticks_position("top")
         cb.ax.xaxis.set_label_position("top")
         cb.set_label(meta["title"], fontsize=8.0, labelpad=4)
-        cb.ax.tick_params(labelsize=6.8, length=2.2, pad=2, direction="in")
+        cb.ax.tick_params(labelsize=6.9, length=2.2, pad=2, direction="in")
+        tick_lbls = cb.ax.get_xticklabels()
+        if len(tick_lbls) >= 2:
+            tick_lbls[0].set_ha("left")
+            tick_lbls[-1].set_ha("right")
         cb.outline.set_linewidth(0.7)
 
 
@@ -423,10 +445,11 @@ def plot_fig2_multifield_contours(
 
             if fname in fdict and fdict[fname]:
                 arr = np.clip(fdict[fname][time_index][1], vmin, vmax)
-                cf = ax.tricontourf(triang, arr, levels=levels, cmap=meta["cmap"], extend="neither")
+                norm = _field_norm(fname, vmin, vmax)
+                cf = ax.tricontourf(triang, arr, levels=levels, cmap=meta["cmap"], norm=norm, extend="neither")
                 mappables[c] = cf
                 if fname != "d_phase_field" and d_arr is not None and float(np.max(d_arr)) > 0.85:
-                    ax.tricontour(triang, d_arr, levels=[0.85], colors="white", linewidths=0.75)
+                    ax.tricontour(triang, d_arr, levels=[0.85], colors="#111111", linewidths=0.85)
 
             ax.set_aspect("equal")
             ax.set_xlim(*eff_xlim)
@@ -492,10 +515,11 @@ def plot_fig2_temporal_evolution(
             vmin, vmax = col_limits[fname]
             levels = np.linspace(vmin, vmax, 64)
             arr = np.clip(fdict[fname][tidx][1], vmin, vmax)
-            cf = ax.tricontourf(triang, arr, levels=levels, cmap=meta["cmap"], extend="neither")
+            norm = _field_norm(fname, vmin, vmax)
+            cf = ax.tricontourf(triang, arr, levels=levels, cmap=meta["cmap"], norm=norm, extend="neither")
             mappables[c] = cf
             if fname != "d_phase_field" and d_arr is not None and float(np.max(d_arr)) > 0.85:
-                ax.tricontour(triang, d_arr, levels=[0.85], colors="white", linewidths=0.75)
+                ax.tricontour(triang, d_arr, levels=[0.85], colors="#111111", linewidths=0.85)
 
             ax.set_aspect("equal")
             ax.set_xlim(*eff_xlim)
