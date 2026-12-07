@@ -20,7 +20,6 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 import matplotlib.tri as mtri
-from matplotlib.colors import TwoSlopeNorm
 from matplotlib.ticker import AutoMinorLocator, LogLocator
 from mpl_toolkits.axes_grid1.inset_locator import inset_axes, mark_inset
 
@@ -260,21 +259,21 @@ _FIELD_META = {
     },
     "c_L_normalized": {
         "title": r"Hydrogen, $c_L / c_{\mathrm{env}}$",
-        "cmap": "coolwarm",
-        "vmin": None,
+        "cmap": "YlGnBu",
+        "vmin": 1.0,
         "vmax": None,
         "symmetric": False,
     },
     "sigma_h_MPa": {
         "title": r"Hydrostatic, $\sigma_h$ [MPa]",
-        "cmap": "RdBu_r",
-        "vmin": None,
+        "cmap": "YlOrRd",
+        "vmin": 0.0,
         "vmax": None,
-        "symmetric": True,
+        "symmetric": False,
     },
     "eq_plastic_strain": {
         "title": r"Plastic strain, $\bar{\varepsilon}^p$",
-        "cmap": "YlOrRd",
+        "cmap": "magma_r",
         "vmin": 0.0,
         "vmax": None,
         "symmetric": False,
@@ -283,7 +282,7 @@ _FIELD_META = {
 
 
 def _compute_field_limits(field_names, array_lists):
-    """Compute crisp, non-degenerate color limits for each field column."""
+    """Compute crisp, non-degenerate sequential color limits for each field column."""
     col_limits = {}
     for fname in field_names:
         meta = _FIELD_META.get(fname, {"vmin": None, "vmax": None, "symmetric": False})
@@ -301,10 +300,14 @@ def _compute_field_limits(field_names, array_lists):
             if fname == "d_phase_field" and float(np.max(all_v)) < 0.05:
                 vmax = max(float(np.max(all_v)), 1e-4)
             if fname == "c_L_normalized":
-                vmin = max(float(np.percentile(all_v, 1.0)), 0.85)
-                vmax = float(np.percentile(all_v, 99.9))
-                if vmax <= 1.01:
-                    vmax = float(np.max(all_v))
+                if float(np.max(all_v)) > 0.5:
+                    vmin = 1.0
+                    vmax = float(np.percentile(all_v, 99.9))
+                    if vmax <= 1.01:
+                        vmax = float(np.max(all_v))
+                else:
+                    vmin = 0.0
+                    vmax = max(float(np.max(all_v)), 1e-3)
             if vmax <= vmin:
                 vmax = vmin + max(abs(vmin) * 0.05, 1e-4)
         col_limits[fname] = (vmin, vmax)
@@ -312,9 +315,7 @@ def _compute_field_limits(field_names, array_lists):
 
 
 def _field_norm(fname: str, vmin: float, vmax: float):
-    """Center diverging hydrogen colormap at bulk c_L/c_env = 1.0 so enrichment pops."""
-    if fname == "c_L_normalized" and vmin < 1.0 < vmax:
-        return TwoSlopeNorm(vmin=vmin, vcenter=1.0, vmax=vmax)
+    """Optional custom color normalization hook."""
     return None
 
 
