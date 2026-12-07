@@ -373,11 +373,7 @@ def _add_top_colorbars(fig, axes, field_names, mappables, col_limits, cbar_h, cb
         pad = 0.04 * pos.width
         cax = fig.add_axes([pos.x0 + pad, pos.y1 + cbar_gap, pos.width - 2.0 * pad, cbar_h])
         cb = fig.colorbar(mappables[c], cax=cax, orientation="horizontal")
-        if fname == "c_L_normalized" and vmin < 1.0 < vmax:
-            ticks = np.array([vmin, 1.0, vmax])
-            labels = [f"{t:.2f}" for t in ticks]
-        else:
-            ticks, labels = _format_cbar_ticks(vmin, vmax, n_ticks=3)
+        ticks, labels = _format_cbar_ticks(vmin, vmax, n_ticks=3)
         cb.set_ticks(ticks)
         cb.set_ticklabels(labels)
         cb.ax.xaxis.set_ticks_position("top")
@@ -444,7 +440,8 @@ def plot_fig2_multifield_contours(
             levels = np.linspace(vmin, vmax, 64)
 
             if fname in fdict and fdict[fname]:
-                arr = np.clip(fdict[fname][time_index][1], vmin, vmax)
+                eps = 1e-6 * (vmax - vmin)
+                arr = np.clip(fdict[fname][time_index][1], vmin + eps, vmax - eps)
                 norm = _field_norm(fname, vmin, vmax)
                 cf = ax.tricontourf(triang, arr, levels=levels, cmap=meta["cmap"], norm=norm, extend="neither")
                 mappables[c] = cf
@@ -514,7 +511,8 @@ def plot_fig2_temporal_evolution(
             meta = _FIELD_META.get(fname, {"title": fname, "cmap": "viridis"})
             vmin, vmax = col_limits[fname]
             levels = np.linspace(vmin, vmax, 64)
-            arr = np.clip(fdict[fname][tidx][1], vmin, vmax)
+            eps = 1e-6 * (vmax - vmin)
+            arr = np.clip(fdict[fname][tidx][1], vmin + eps, vmax - eps)
             norm = _field_norm(fname, vmin, vmax)
             cf = ax.tricontourf(triang, arr, levels=levels, cmap=meta["cmap"], norm=norm, extend="neither")
             mappables[c] = cf
