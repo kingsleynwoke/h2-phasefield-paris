@@ -1,17 +1,64 @@
 """
 run_studies.py
 Master driver script for all 6 Q1 publication figures in Engineering Fracture Mechanics.
-Writes ParaView-compatible .xdmf + .h5 files, incremental CSV logs, and per-step
-auto-resume checkpoints into `out_dir` (pass DRIVE_OUT on Google Colab).
+Writes ParaView-compatible .xdmf + .h5 files, incremental CSV logs, per-step
+auto-resume checkpoints, and 600 DPI publication figures (PNG + PDF) into `out_dir`.
 """
+import json
 import os
+import pandas as pd
+
 from config import get_steel_preset
 from mesh_ct_sent import build_sent_mesh, build_ct_mesh
 from solver import run_h2_fatigue
+import plot_figures
+import postprocess_paris
 
 
-def run_fig1_verification(out_dir: str = "outputs", resume: bool = True, u_max: float = 0.04, alpha_T_val: float = None):
-    """Study 1 (Fig. 1): Mesh convergence (h/ell = 1/2, 1/4, 1/6) on SENT."""
+def _show_images(*png_paths, width: int = 900):
+    """Display generated PNGs inline when running inside Jupyter/Colab."""
+    try:
+        from IPython.display import Image, display
+        for p in png_paths:
+            if os.path.exists(p):
+                display(Image(filename=p, width=width))
+    except Exception:
+        pass
+
+
+def run_calibration(
+    out_dir: str = "outputs",
+    u_max: float = 0.04,
+    alpha_T_val: float = 2.0,
+    n_cycles: int = 10,
+    xlim=(4.0, 9.0),
+    ylim=(-1.5, 1.5),
+    resume: bool = True,
+):
+    """Quick 10-cycle SENT calibration check to verify active crack growth before full studies."""
+    os.makedirs(out_dir, exist_ok=True)
+    cfg = get_steel_preset("X52", mode="ep_hede_help")
+    domain = build_sent_mesh(lc_fine=cfg.ell / 2.0, band_half_y=0.25, x_fine_max=10.0)
+    csv_path = os.path.join(out_dir, "calib_X52_5.5MPa_1Hz.csv")
+    xdmf_path = os.path.join(out_dir, "calib_X52_5.5MPa_1Hz.xdmf")
+
+    run_h2_fatigue(
+        domain, cfg, specimen="SENT", p_H2_MPa=5.5, freq_Hz=1.0,
+        u_max=u_max, R_ratio=0.5, n_cycles=n_cycles, steps_per_cycle=16,
+        csv_out=csv_path, xdmf_out=xdmf_path, save_every_cycles=2,
+        alpha_T_val=alpha_T_val, resume=resume,
+    )
+    df = pd.read_csv(csv_path)
+    print(df.to_string(index=False))
+
+    fig_prefix = os.path.join(out_dir, "figures", "calib_fig2_evolution")
+    plot_figures.plot_fig2_temporal_evolution(xdmf_path, xlim=xlim, ylim=ylim, out_prefix=fig_prefix)
+    _show_images(f"{fig_prefix}.png", width=950)
+    return df
+
+
+def run_fig1_verification(out_dir: str = "outputs", resume: bool = True, u_max: float = 0.04, alpha_T_val: float = 2.0):
+    """Study 1 (Fig. 1): Mesh convergence (h/ell = 1/2, 1/4, 1/6) on SENT + 600 DPI figure."""
     os.makedirs(out_dir, exist_ok=True)
     for ratio in [2.0, 4.0, 6.0]:
         cfg = get_steel_preset("X52", mode="elastic_hede")
@@ -24,6 +71,19 @@ def run_fig1_verification(out_dir: str = "outputs", resume: bool = True, u_max: 
             resume=resume, alpha_T_val=alpha_T_val,
         )
 
+    mesh_csvs = {
+        r"$h = \ell/2$": os.path.join(out_dir, "fig1_mesh_ell_over_2.csv"),
+        r"$h = \ell/4$": os.path.join(out_dir, "fig1_mesh_ell_over_4.csv"),
+        r"$h = \ell/6$": os.path.join(out_dir, "fig1_mesh_ell_over_6.csv"),
+    }
+    fig_prefix = os.path.join(out_dir, "figures", "fig1_convergence")
+    plot_figures.plot_fig1_convergence(
+        mesh_csvs,
+        mesh_xdmf=os.path.join(out_dir, "fig1_mesh_ell_over_4.xdmf"),
+        out_prefix=fig_prefix,
+    )
+    _show_images(f"{fig_prefix}.png")
+
 
 def run_fig3_nist_validation(
     grade: str = "X52",
@@ -31,12 +91,13 @@ def run_fig3_nist_validation(
     W: float = 25.4,
     a0: float = 6.35,
     u_max: float = 0.08,
-    alpha_T_val: float = None,
+    alpha_T_val: float = 2.0,
+    nist_csv: str = None,
     resume: bool = True,
 ):
     """
     Study 2 (Fig. 3): ASTM E647 C(T) validation against NIST API 5L X52/X70 data
-    (W = 25.4 mm, a0/W = 0.25, R = 0.5 — matching manuscript Section 3).
+    (W = 25.4 mm, a0/W = 0.25, R = 0.5 — matching manuscript Section 3) + 600 DPI figure.
     """
     os.makedirs(out_dir, exist_ok=True)
     cfg = get_steel_preset(grade, mode="ep_hede_help")
@@ -60,12 +121,30 @@ def run_fig3_nist_validation(
             resume=resume, alpha_T_val=alpha_T_val,
         )
 
+    sim_csvs = {
+        "Air (cal.)":               os.path.join(out_dir, f"fig3_{grade}_air.csv"),
+        "5.5 MPa, 1.0 Hz (cal.)":   os.path.join(out_dir, f"fig3_{grade}_5.5MPa_1.0Hz.csv"),
+        "5.5 MPa, 0.1 Hz (blind)":  os.path.join(out_dir, f"fig3_{grade}_5.5MPa_0.1Hz.csv"),
+        "5.5 MPa, 0.01 Hz (blind)": os.path.join(out_dir, f"fig3_{grade}_5.5MPa_0.01Hz.csv"),
+    }
+    fig_prefix = os.path.join(out_dir, "figures", f"fig3_{grade}_validation")
+    plot_figures.plot_fig3_nist_validation(
+        sim_csvs, nist_csv=nist_csv, R_ratio=0.5, grade_label=f"API 5L {grade}", out_prefix=fig_prefix
+    )
+    _show_images(f"{fig_prefix}.png", width=650)
 
-def run_fig4_pi_sweep(out_dir: str = "outputs", resume: bool = True, u_max: float = 0.04, alpha_T_val: float = None):
-    """Study 3 (Figs. 2, 4 & 6): Frequency sweep spanning Pi in [1e-3, 1e3]."""
+
+def run_fig4_pi_sweep(
+    out_dir: str = "outputs",
+    resume: bool = True,
+    u_max: float = 0.04,
+    alpha_T_val: float = 2.0,
+    xlim=(4.0, 10.0),
+    ylim=(-1.5, 1.5),
+):
+    """Study 3 (Figs. 2, 4 & 6): Frequency sweep spanning Pi in [1e-3, 1e3] + 600 DPI figures."""
     os.makedirs(out_dir, exist_ok=True)
     domain = build_sent_mesh(lc_fine=0.05 / 4.0)
-    # Air baseline for normalized acceleration
     cfg_air = get_steel_preset("X52", mode="ep_hede_help")
     run_h2_fatigue(
         domain, cfg_air, specimen="SENT", p_H2_MPa=0.0, freq_Hz=1.0,
@@ -75,7 +154,8 @@ def run_fig4_pi_sweep(out_dir: str = "outputs", resume: bool = True, u_max: floa
         save_every_cycles=5,
         resume=resume, alpha_T_val=alpha_T_val,
     )
-    for freq in [10.0, 1.0, 0.1, 0.01, 0.001]:
+    freqs = [10.0, 1.0, 0.1, 0.01, 0.001]
+    for freq in freqs:
         cfg = get_steel_preset("X52", mode="ep_hede_help")
         run_h2_fatigue(
             domain, cfg, specimen="SENT", p_H2_MPa=5.5, freq_Hz=freq,
@@ -86,9 +166,35 @@ def run_fig4_pi_sweep(out_dir: str = "outputs", resume: bool = True, u_max: floa
             resume=resume, alpha_T_val=alpha_T_val,
         )
 
+    air_csv = os.path.join(out_dir, "fig4_X52_air.csv")
+    sweep_csvs = [os.path.join(out_dir, f"fig4_X52_f{f}Hz.csv") for f in freqs]
+    sweep_labels = [rf"$f = {f:g}$ Hz" for f in freqs]
 
-def run_fig5_hede_help_ablation(out_dir: str = "outputs", resume: bool = True, u_max: float = 0.04, alpha_T_val: float = None):
-    """Study 4 (Fig. 5): Quantitative HEDE vs. HELP mechanism ablation."""
+    regime_xdmfs = {
+        r"Diffusion-starved ($\Pi \ll 1$)": os.path.join(out_dir, "fig2_fields_f10.0Hz.xdmf"),
+        r"Transition ($\Pi \sim 1$)":       os.path.join(out_dir, "fig2_fields_f0.1Hz.xdmf"),
+        r"Saturated ($\Pi \gg 1$)":         os.path.join(out_dir, "fig2_fields_f0.001Hz.xdmf"),
+    }
+    fig2_p = os.path.join(out_dir, "figures", "fig2_multifield_regimes")
+    fig4_p = os.path.join(out_dir, "figures", "fig4_regime_map")
+    fig6_p = os.path.join(out_dir, "figures", "fig6_modified_paris")
+
+    plot_figures.plot_fig2_multifield_contours(regime_xdmfs, xlim=xlim, ylim=ylim, out_prefix=fig2_p)
+    plot_figures.plot_fig4_regime_map(sweep_csvs, air_csv, dK_eval=15.0, sweep_labels=sweep_labels, out_prefix=fig4_p)
+    fit = plot_figures.plot_fig6_modified_paris(sweep_csvs, air_csv, out_prefix=fig6_p)
+    print("Modified Paris fit:", json.dumps(fit, indent=2))
+    _show_images(f"{fig2_p}.png", f"{fig4_p}.png", f"{fig6_p}.png")
+    return fit
+
+
+def run_fig5_hede_help_ablation(
+    out_dir: str = "outputs",
+    resume: bool = True,
+    u_max: float = 0.04,
+    alpha_T_val: float = 2.0,
+    dK_list=(10.0, 15.0, 20.0, 25.0),
+):
+    """Study 4 (Fig. 5): Quantitative HEDE vs. HELP mechanism ablation + 600 DPI figure."""
     os.makedirs(out_dir, exist_ok=True)
     domain = build_sent_mesh(lc_fine=0.05 / 4.0)
     for mode in ["elastic_hede", "ep_hede", "ep_hede_help"]:
@@ -101,6 +207,22 @@ def run_fig5_hede_help_ablation(out_dir: str = "outputs", resume: bool = True, u
             save_every_cycles=5,
             resume=resume, alpha_T_val=alpha_T_val,
         )
+
+    air_csv = os.path.join(out_dir, "fig4_X52_air.csv")
+    el_csv = os.path.join(out_dir, "fig5_X52_elastic_hede_0.1Hz.csv")
+    hede_csv = os.path.join(out_dir, "fig5_X52_ep_hede_0.1Hz.csv")
+    tot_csv = os.path.join(out_dir, "fig5_X52_ep_hede_help_0.1Hz.csv")
+
+    fig5_p = os.path.join(out_dir, "figures", "fig5_hede_help")
+    plot_figures.plot_fig5_hede_help(air_csv, hede_csv, tot_csv, elastic_hede_csv=el_csv, dK_list=dK_list, out_prefix=fig5_p)
+
+    air_r = postprocess_paris.extract_paris_curve(air_csv)
+    hede_r = postprocess_paris.extract_paris_curve(hede_csv)
+    tot_r = postprocess_paris.extract_paris_curve(tot_csv)
+    df_decomp = pd.DataFrame([postprocess_paris.decompose_hede_help(air_r, hede_r, tot_r, k) for k in dK_list])
+    print(df_decomp.to_string(index=False))
+    _show_images(f"{fig5_p}.png")
+    return df_decomp
 
 
 if __name__ == "__main__":
