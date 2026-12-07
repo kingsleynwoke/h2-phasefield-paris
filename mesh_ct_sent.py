@@ -27,20 +27,27 @@ def build_sent_mesh(
     notch_half_h: float = 0.15,
     lc_coarse: float = 1.2,
     lc_fine: float = 0.0125,
-    band_half_y: float = 1.5,
+    band_half_y: float = 0.3,
+    x_fine_min: float = None,
+    x_fine_max: float = None,
 ):
     """Single-Edge Notched Tension (SENT) plate: x in [0, W], y in [-H/2, H/2]."""
+    if x_fine_min is None:
+        x_fine_min = max(0.0, a0 - 0.5)
+    if x_fine_max is None:
+        x_fine_max = min(W, a0 + 8.0)
+
     gmsh.initialize()
     gmsh.option.setNumber("General.Terminal", 0)
     gmsh.model.add("SENT")
 
     pts = [
-        gmsh.model.geo.addPoint(0.0, -notch_half_h, 0.0, lc_fine),
+        gmsh.model.geo.addPoint(0.0, -notch_half_h, 0.0, lc_coarse * 0.25),
         gmsh.model.geo.addPoint(0.0, -H / 2, 0.0, lc_coarse),
         gmsh.model.geo.addPoint(W, -H / 2, 0.0, lc_coarse),
         gmsh.model.geo.addPoint(W, H / 2, 0.0, lc_coarse),
         gmsh.model.geo.addPoint(0.0, H / 2, 0.0, lc_coarse),
-        gmsh.model.geo.addPoint(0.0, notch_half_h, 0.0, lc_fine),
+        gmsh.model.geo.addPoint(0.0, notch_half_h, 0.0, lc_coarse * 0.25),
         gmsh.model.geo.addPoint(a0, 0.0, 0.0, lc_fine),
     ]
     lines = [gmsh.model.geo.addLine(pts[i], pts[(i + 1) % len(pts)]) for i in range(len(pts))]
@@ -50,10 +57,11 @@ def build_sent_mesh(
     f_box = gmsh.model.mesh.field.add("Box")
     gmsh.model.mesh.field.setNumber(f_box, "VIn", lc_fine)
     gmsh.model.mesh.field.setNumber(f_box, "VOut", lc_coarse)
-    gmsh.model.mesh.field.setNumber(f_box, "XMin", 0.0)
-    gmsh.model.mesh.field.setNumber(f_box, "XMax", W)
+    gmsh.model.mesh.field.setNumber(f_box, "XMin", x_fine_min)
+    gmsh.model.mesh.field.setNumber(f_box, "XMax", x_fine_max)
     gmsh.model.mesh.field.setNumber(f_box, "YMin", -band_half_y)
     gmsh.model.mesh.field.setNumber(f_box, "YMax", band_half_y)
+    gmsh.model.mesh.field.setNumber(f_box, "Thickness", 2.0)
     gmsh.model.mesh.field.setAsBackgroundMesh(f_box)
 
     gmsh.model.geo.synchronize()
@@ -70,7 +78,7 @@ def build_ct_mesh(
     a0: float = 15.24,         # mm (a0 / W = 0.30 from load line x = 0)
     lc_coarse: float = 2.0,
     lc_fine: float = 0.0125,   # ell / 4 for ell = 0.05 mm
-    band_half_y: float = 2.5,
+    band_half_y: float = 0.35,
 ):
     """
     ASTM E647 Compact Tension C(T) specimen in 2D plane strain.
@@ -116,6 +124,7 @@ def build_ct_mesh(
     gmsh.model.mesh.field.setNumber(f_box, "XMax", 0.90 * W)
     gmsh.model.mesh.field.setNumber(f_box, "YMin", -band_half_y)
     gmsh.model.mesh.field.setNumber(f_box, "YMax", band_half_y)
+    gmsh.model.mesh.field.setNumber(f_box, "Thickness", 3.0)
     gmsh.model.mesh.field.setAsBackgroundMesh(f_box)
 
     gmsh.model.addPhysicalGroup(2, [ct_geom[0][1]], tag=1)

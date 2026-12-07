@@ -14,6 +14,8 @@ Key v2 upgrades:
 """
 import csv
 import inspect
+import os
+import time
 import numpy as np
 from mpi4py import MPI
 from petsc4py import PETSc
@@ -78,6 +80,18 @@ def run_h2_fatigue(
     V_u = fem.functionspace(domain, ("Lagrange", 1, (2,)))
     V_s = fem.functionspace(domain, ("Lagrange", 1))
     V_dg = fem.functionspace(domain, ("DG", 0))
+
+    t_start = time.perf_counter()
+    n_cells = domain.topology.index_map(domain.topology.dim).size_global
+    n_verts = domain.topology.index_map(0).size_global
+    total_steps = n_cycles * steps_per_cycle
+    if domain.comm.rank == 0:
+        print(
+            f"Starting {cfg.name} ({cfg.mode}) | {specimen.upper()} | "
+            f"{n_cells:,} cells, {n_verts:,} vertices | {n_cycles} cycles ({total_steps} steps)",
+            flush=True,
+        )
+        print("Compiling FEniCSx forms & setting up solvers (first run takes ~15-30s)...", flush=True)
 
     mu_val = cfg.E / (2.0 * (1.0 + cfg.nu))
     lmbda_val = cfg.E * cfg.nu / ((1.0 + cfg.nu) * (1.0 - 2.0 * cfg.nu))
@@ -241,9 +255,16 @@ def run_h2_fatigue(
     crack_len_form = fem.form(0.5 * (d**2 / ell_c + ell_c * ufl.inner(ufl.grad(d), ufl.grad(d))) * ufl.dx)
 
     # ParaView XDMF + HDF5 (.xdmf + .h5) writer
+    if xdmf_out and os.path.dirname(xdmf_out):
+        os.makedirs(os.path.dirname(xdmf_out), exist_ok=True)
+    if csv_out and os.path.dirname(csv_out):
+        os.makedirs(os.path.dirname(csv_out), exist_ok=True)
     xdmf = io.XDMFFile(domain.comm, xdmf_out, "w") if xdmf_out else None
     if xdmf:
         xdmf.write_mesh(domain)
+
+    if domain.comm.rank == 0:
+        print(f"Setup ready in {time.perf_counter() - t_start:.1f}s. Running time steps...", flush=True)
 
     u_mean = 0.5 * u_max * (1.0 + R_ratio)
     u_half = 0.5 * u_max * (1.0 - R_ratio)
@@ -252,7 +273,7 @@ def run_h2_fatigue(
     P_min_cyc = np.inf
     P_max_cyc = -np.inf
 
-    for step in range(1, n_cycles * steps_per_cycle + 1):
+    for step in range(1, total_steps + 1):
         t_new = step * dt_val
         u_app = u_mean - u_half * np.cos(2.0 * np.pi * freq_Hz * t_new)
         if specimen.upper() == "CT":
@@ -261,7 +282,8 @@ def run_h2_fatigue(
         else:
             u_top.value = PETSc.ScalarType(u_app)
 
-        for _ in range(25):
+        stag_it = 0
+        for stag_it in range(1, 26):
             d_prev = d.x.array.copy()
             solve_mech()
 
@@ -318,6 +340,16 @@ def run_h2_fatigue(
         ep_zz_old.x.array[:], ep_xy_old.x.array[:] = ep_zz.x.array, ep_xy.x.array
         eq_p_old.x.array[:], psi_p_old.x.array[:] = eq_p.x.array, psi_p.x.array
 
+        if domain.comm.rank == 0:
+            cyc_cur = (step - 1) // steps_per_cycle + 1
+            print(
+                f"  Step {step:3d}/{total_steps} (Cyc {cyc_cur}) | "
+                f"u={u_app:.4f} mm | stag_it={stag_it:2d} | "
+                f"d_max={float(np.max(d.x.array)):.4f} | "
+                f"elapsed={time.perf_counter() - t_start:.1f}s",
+                flush=True,
+            )
+
         if step % steps_per_cycle == 0:
             cycle = step // steps_per_cycle
             a_eff = a0 + float(domain.comm.allreduce(fem.assemble_scalar(crack_len_form), op=MPI.SUM))
@@ -347,7 +379,8 @@ def run_h2_fatigue(
                 print(
                     f"[{cfg.name} | {cfg.mode} | {p_H2_MPa} MPa | {freq_Hz} Hz] "
                     f"Cyc {cycle:3d} | a={a_eff:.3f} mm | dP/B={delta_P_per_B:.1f} N/mm "
-                    f"| dK={dK_val:.2f} MPa*sqrt(m) | Pi={Pi_val:.2e}"
+                    f"| dK={dK_val:.2f} MPa*sqrt(m) | Pi={Pi_val:.2e}",
+                    flush=True,
                 )
 
             P_min_cyc, P_max_cyc = np.inf, -np.inf
