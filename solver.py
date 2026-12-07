@@ -58,6 +58,55 @@ def _compute_reaction_y(res_form, V_u, top_uy_dofs):
     return float(MPI.COMM_WORLD.allreduce(local_force, op=MPI.SUM))
 
 
+def _write_csv(csv_out: str, rows: list):
+    """Atomically write cycle log CSV so completed cycles survive Colab disconnects."""
+    tmp_csv = f"{csv_out}.tmp"
+    with open(tmp_csv, "w", newline="") as fp:
+        writer = csv.writer(fp)
+        writer.writerow([
+            "cycle", "a_mm", "delta_P_per_B_N_mm", "delta_K_MPa_sqrtm",
+            "Pi", "c_max_norm", "eq_p_max"
+        ])
+        writer.writerows(rows)
+    os.replace(tmp_csv, csv_out)
+
+
+def _default_checkpoint_path(csv_out: str, comm) -> str:
+    stem, _ = os.path.splitext(csv_out or "run_log.csv")
+    suffix = f"_r{comm.rank}" if comm.size > 1 else ""
+    return f"{stem}_checkpoint{suffix}.npz"
+
+
+def _save_checkpoint(
+    ckpt_path: str, step: int, P_min_cyc: float, P_max_cyc: float, rows: list,
+    u, d_old, c_old, ep_xx_old, ep_yy_old, ep_zz_old, ep_xy_old,
+    eq_p_old, psi_p_old, H_field, alpha_bar, alpha_old,
+):
+    """Atomically save full solver state after each step for seamless resume."""
+    tmp_path = ckpt_path[:-4] + ".tmp.npz" if ckpt_path.endswith(".npz") else ckpt_path + ".tmp.npz"
+    rows_arr = np.asarray(rows, dtype=np.float64) if rows else np.empty((0, 7), dtype=np.float64)
+    np.savez(
+        tmp_path,
+        step=np.int64(step),
+        P_min_cyc=np.float64(P_min_cyc),
+        P_max_cyc=np.float64(P_max_cyc),
+        rows=rows_arr,
+        u=u.x.array,
+        d_old=d_old.x.array,
+        c_old=c_old.x.array,
+        ep_xx_old=ep_xx_old.x.array,
+        ep_yy_old=ep_yy_old.x.array,
+        ep_zz_old=ep_zz_old.x.array,
+        ep_xy_old=ep_xy_old.x.array,
+        eq_p_old=eq_p_old.x.array,
+        psi_p_old=psi_p_old.x.array,
+        H_field=H_field.x.array,
+        alpha_bar=alpha_bar.x.array,
+        alpha_old=alpha_old.x.array,
+    )
+    os.replace(tmp_path, ckpt_path)
+
+
 def run_h2_fatigue(
     domain,
     cfg: SteelConfig,
@@ -74,6 +123,8 @@ def run_h2_fatigue(
     csv_out: str = "run_log.csv",
     xdmf_out: str = None,        # e.g. "outputs/fig2_X52.xdmf" (auto-creates paired .h5)
     save_every_cycles: int = 1,
+    resume: bool = True,         # Auto-load last saved step checkpoint & continue
+    checkpoint_path: str = None,
 ):
     eps_2d, miehe_split, theta_b_lm, oriani_trap, f_fat = get_ufl_constitutive()
 
@@ -254,12 +305,83 @@ def run_h2_fatigue(
 
     crack_len_form = fem.form(0.5 * (d**2 / ell_c + ell_c * ufl.inner(ufl.grad(d), ufl.grad(d))) * ufl.dx)
 
-    # ParaView XDMF + HDF5 (.xdmf + .h5) writer
+    # Checkpoint / auto-resume handling (mirrors legacy read_state / output_state workflow)
+    ckpt_path = checkpoint_path or _default_checkpoint_path(csv_out, domain.comm)
+    if os.path.dirname(ckpt_path):
+        os.makedirs(os.path.dirname(ckpt_path), exist_ok=True)
     if xdmf_out and os.path.dirname(xdmf_out):
         os.makedirs(os.path.dirname(xdmf_out), exist_ok=True)
     if csv_out and os.path.dirname(csv_out):
         os.makedirs(os.path.dirname(csv_out), exist_ok=True)
-    xdmf = io.XDMFFile(domain.comm, xdmf_out, "w") if xdmf_out else None
+
+    start_step = 0
+    rows = []
+    P_min_cyc = np.inf
+    P_max_cyc = -np.inf
+
+    if resume and os.path.exists(ckpt_path):
+        with np.load(ckpt_path) as ckpt:
+            shapes_ok = (
+                ckpt["u"].shape == u.x.array.shape
+                and ckpt["d_old"].shape == d_old.x.array.shape
+                and ckpt["H_field"].shape == H_field.x.array.shape
+            )
+            if shapes_ok:
+                start_step = int(ckpt["step"])
+                P_min_cyc = float(ckpt["P_min_cyc"])
+                P_max_cyc = float(ckpt["P_max_cyc"])
+                rows = [[int(r[0]), *r[1:]] for r in ckpt["rows"].tolist()]
+
+                u.x.array[:] = ckpt["u"]
+                d.x.array[:] = ckpt["d_old"]
+                d_old.x.array[:] = ckpt["d_old"]
+                c_norm.x.array[:] = ckpt["c_old"]
+                c_old.x.array[:] = ckpt["c_old"]
+                ep_xx.x.array[:] = ckpt["ep_xx_old"]
+                ep_xx_old.x.array[:] = ckpt["ep_xx_old"]
+                ep_yy.x.array[:] = ckpt["ep_yy_old"]
+                ep_yy_old.x.array[:] = ckpt["ep_yy_old"]
+                ep_zz.x.array[:] = ckpt["ep_zz_old"]
+                ep_zz_old.x.array[:] = ckpt["ep_zz_old"]
+                ep_xy.x.array[:] = ckpt["ep_xy_old"]
+                ep_xy_old.x.array[:] = ckpt["ep_xy_old"]
+                eq_p.x.array[:] = ckpt["eq_p_old"]
+                eq_p_old.x.array[:] = ckpt["eq_p_old"]
+                psi_p.x.array[:] = ckpt["psi_p_old"]
+                psi_p_old.x.array[:] = ckpt["psi_p_old"]
+                H_field.x.array[:] = ckpt["H_field"]
+                alpha_bar.x.array[:] = ckpt["alpha_bar"]
+                alpha_old.x.array[:] = ckpt["alpha_old"]
+                for fn in (u, d, d_old, c_norm, c_old, ep_xx, ep_yy, ep_zz, ep_xy, eq_p, psi_p, H_field, alpha_bar, alpha_old):
+                    fn.x.scatter_forward()
+
+                if start_step >= total_steps:
+                    if domain.comm.rank == 0:
+                        print(
+                            f"Checkpoint already completed ({start_step}/{total_steps} steps) at {ckpt_path}. "
+                            "Pass resume=False to rerun from scratch.",
+                            flush=True,
+                        )
+                    return rows
+                if domain.comm.rank == 0:
+                    print(
+                        f"Resuming from checkpoint step {start_step}/{total_steps} ({ckpt_path})...",
+                        flush=True,
+                    )
+            elif domain.comm.rank == 0:
+                print(
+                    f"Checkpoint mesh size mismatch ({ckpt_path}) — starting fresh from step 1.",
+                    flush=True,
+                )
+
+    # ParaView XDMF + HDF5 (.xdmf + .h5) writer (preserve earlier frames if resuming)
+    active_xdmf_out = xdmf_out
+    if xdmf_out and start_step > 0 and os.path.exists(xdmf_out):
+        stem, ext = os.path.splitext(xdmf_out)
+        active_xdmf_out = f"{stem}_resume_step{start_step}{ext}"
+        if domain.comm.rank == 0:
+            print(f"Preserving existing XDMF; resumed frames will be saved to {active_xdmf_out}", flush=True)
+    xdmf = io.XDMFFile(domain.comm, active_xdmf_out, "w") if active_xdmf_out else None
     if xdmf:
         xdmf.write_mesh(domain)
 
@@ -268,12 +390,8 @@ def run_h2_fatigue(
 
     u_mean = 0.5 * u_max * (1.0 + R_ratio)
     u_half = 0.5 * u_max * (1.0 - R_ratio)
-    rows = []
 
-    P_min_cyc = np.inf
-    P_max_cyc = -np.inf
-
-    for step in range(1, total_steps + 1):
+    for step in range(start_step + 1, total_steps + 1):
         t_new = step * dt_val
         u_app = u_mean - u_half * np.cos(2.0 * np.pi * freq_Hz * t_new)
         if specimen.upper() == "CT":
@@ -376,6 +494,7 @@ def run_h2_fatigue(
                 xdmf.write_function(eq_p_p1, t_new)
 
             if domain.comm.rank == 0:
+                _write_csv(csv_out, rows)
                 print(
                     f"[{cfg.name} | {cfg.mode} | {p_H2_MPa} MPa | {freq_Hz} Hz] "
                     f"Cyc {cycle:3d} | a={a_eff:.3f} mm | dP/B={delta_P_per_B:.1f} N/mm "
@@ -385,14 +504,14 @@ def run_h2_fatigue(
 
             P_min_cyc, P_max_cyc = np.inf, -np.inf
 
+        _save_checkpoint(
+            ckpt_path, step, P_min_cyc, P_max_cyc, rows,
+            u, d_old, c_old, ep_xx_old, ep_yy_old, ep_zz_old, ep_xy_old,
+            eq_p_old, psi_p_old, H_field, alpha_bar, alpha_old,
+        )
+
     if xdmf:
         xdmf.close()
     if domain.comm.rank == 0:
-        with open(csv_out, "w", newline="") as fp:
-            writer = csv.writer(fp)
-            writer.writerow([
-                "cycle", "a_mm", "delta_P_per_B_N_mm", "delta_K_MPa_sqrtm",
-                "Pi", "c_max_norm", "eq_p_max"
-            ])
-            writer.writerows(rows)
+        _write_csv(csv_out, rows)
     return rows
