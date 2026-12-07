@@ -37,32 +37,39 @@ def _show_images(*png_paths, width: int = 900):
 
 def run_calibration(
     out_dir: str = "outputs",
+    freq_Hz: float = 0.01,
     u_max: float = 0.04,
-    alpha_T_val: float = 2.0,
-    n_cycles: int = 10,
-    xlim=(4.7, 6.4),
-    ylim=(-0.6, 0.6),
+    alpha_T_val: float = 1.0,
+    n_cycles: int = 15,
+    xlim=None,
+    ylim=(-1.0, 1.0),
     resume: bool = True,
 ):
-    """Quick 10-cycle SENT calibration check to verify active crack growth before full studies."""
+    """15-cycle SENT calibration at f=0.01 Hz to verify visible crack growth & H2 enrichment."""
     os.makedirs(out_dir, exist_ok=True)
     cfg = get_steel_preset("X52", mode="ep_hede_help")
-    domain = build_sent_mesh(lc_fine=cfg.ell / 2.0, band_half_y=0.45, x_fine_max=10.0)
-    csv_path = os.path.join(out_dir, "calib_X52_5.5MPa_1Hz.csv")
-    xdmf_path = os.path.join(out_dir, "calib_X52_5.5MPa_1Hz.xdmf")
+    domain = build_sent_mesh(lc_fine=cfg.ell / 2.0, band_half_y=0.45, x_fine_max=11.0)
+    tag = f"calib_X52_5.5MPa_{freq_Hz}Hz"
+    csv_path = os.path.join(out_dir, f"{tag}.csv")
+    xdmf_path = os.path.join(out_dir, f"{tag}.xdmf")
 
     run_h2_fatigue(
-        domain, cfg, specimen="SENT", p_H2_MPa=5.5, freq_Hz=1.0,
+        domain, cfg, specimen="SENT", p_H2_MPa=5.5, freq_Hz=freq_Hz,
         u_max=u_max, R_ratio=0.5, n_cycles=n_cycles, steps_per_cycle=16,
-        csv_out=csv_path, xdmf_out=xdmf_path, save_every_cycles=2,
+        csv_out=csv_path, xdmf_out=xdmf_path, save_every_cycles=3,
         alpha_T_val=alpha_T_val, resume=resume,
     )
     df = pd.read_csv(csv_path)
     print(df.to_string(index=False))
 
-    fig_prefix = os.path.join(out_dir, "figures", "calib_fig2_evolution")
-    plot_figures.plot_fig2_temporal_evolution(xdmf_path, xlim=xlim, ylim=ylim, out_prefix=fig_prefix)
-    _show_images(f"{fig_prefix}.png", width=950)
+    a_max = float(df["a_mm"].max()) if len(df) else 6.0
+    eff_xlim = xlim if xlim is not None else (4.5, max(7.0, a_max + 1.2))
+
+    fig_evol = os.path.join(out_dir, "figures", f"{tag}_evolution")
+    fig_2x2 = os.path.join(out_dir, "figures", f"{tag}_4fields_2x2")
+    plot_figures.plot_fig2_temporal_evolution(xdmf_path, xlim=eff_xlim, ylim=ylim, out_prefix=fig_evol)
+    plot_figures.plot_fig2_four_fields_2x2(xdmf_path, time_index=-1, xlim=eff_xlim, ylim=ylim, out_prefix=fig_2x2)
+    _show_images(f"{fig_evol}.png", f"{fig_2x2}.png", width=950)
     return df
 
 
@@ -185,14 +192,20 @@ def run_fig4_pi_sweep(
         r"Saturated ($\Pi \gg 1$)":         os.path.join(out_dir, "fig2_fields_f0.001Hz.xdmf"),
     }
     fig2_p = os.path.join(out_dir, "figures", "fig2_multifield_regimes")
+    fig2b_p = os.path.join(out_dir, "figures", "fig2b_stress_plasticity_regimes")
     fig4_p = os.path.join(out_dir, "figures", "fig4_regime_map")
     fig6_p = os.path.join(out_dir, "figures", "fig6_modified_paris")
 
-    plot_figures.plot_fig2_multifield_contours(regime_xdmfs, xlim=xlim, ylim=ylim, out_prefix=fig2_p)
+    plot_figures.plot_fig2_multifield_contours(
+        regime_xdmfs, field_names=("c_L_normalized", "d_phase_field"), xlim=xlim, ylim=ylim, out_prefix=fig2_p
+    )
+    plot_figures.plot_fig2_multifield_contours(
+        regime_xdmfs, field_names=("sigma_h_MPa", "eq_plastic_strain"), xlim=xlim, ylim=ylim, out_prefix=fig2b_p
+    )
     plot_figures.plot_fig4_regime_map(sweep_csvs, air_csv, dK_eval=15.0, sweep_labels=sweep_labels, out_prefix=fig4_p)
     fit = plot_figures.plot_fig6_modified_paris(sweep_csvs, air_csv, out_prefix=fig6_p)
     print("Modified Paris fit:", json.dumps(fit, indent=2))
-    _show_images(f"{fig2_p}.png", f"{fig4_p}.png", f"{fig6_p}.png")
+    _show_images(f"{fig2_p}.png", f"{fig2b_p}.png", f"{fig4_p}.png", f"{fig6_p}.png")
     return fit
 
 
