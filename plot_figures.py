@@ -62,7 +62,10 @@ def apply_pub_style():
             scienceplots = None
 
     if "science" in plt.style.available:
-        plt.style.use(["science", "notebook", "grid"])
+        styles = ["science", "notebook", "grid"]
+        if not shutil.which("latex") and "no-latex" in plt.style.available:
+            styles.append("no-latex")
+        plt.style.use(styles)
         if not shutil.which("latex"):
             plt.rcParams["text.usetex"] = False
 
@@ -89,8 +92,8 @@ def _save_fig(fig, out_prefix: str):
 def _panel_label(ax, label: str, x: float = 0.02, y: float = 0.96, color: str = "black"):
     ax.text(
         x, y, label, transform=ax.transAxes,
-        fontsize=9.5, fontweight="bold", va="top", ha="left", color=color,
-        bbox=dict(facecolor="white", edgecolor="none", alpha=0.75, pad=1.2),
+        fontsize=11.5, fontweight="bold", va="top", ha="left", color=color,
+        bbox=dict(facecolor="white", edgecolor="none", alpha=0.78, pad=1.6),
     )
 
 
@@ -185,33 +188,37 @@ def plot_fig1_convergence(
       (b) Mesh convergence trajectories a(N) for h/ell = 1/2, 1/4, 1/6
     Otherwise creates a single-column convergence plot.
     """
+    apply_pub_style()
     if mesh_xdmf and os.path.exists(mesh_xdmf):
         coords, tris, _ = load_xdmf_fields(mesh_xdmf)
-        fig, (ax_m, ax_c) = plt.subplots(1, 2, figsize=(7.48, 3.05), gridspec_kw={"width_ratios": [1.15, 1.0]})
+        fig, (ax_m, ax_c) = plt.subplots(1, 2, figsize=(15.0, 5.8), gridspec_kw={"width_ratios": [1.15, 1.0]})
 
         triang = mtri.Triangulation(coords[:, 0], coords[:, 1], tris)
-        ax_m.triplot(triang, linewidth=0.22, color="#2B2B2B", alpha=0.85)
+        ax_m.triplot(triang, linewidth=0.28, color="#2B2B2B", alpha=0.85)
         ax_m.set_aspect("equal")
-        ax_m.set_xlabel(r"$x$ [mm]")
-        ax_m.set_ylabel(r"$y$ [mm]")
-        ax_m.set_title(rf"Graded FE mesh ({len(tris):,} cells, {len(coords):,} nodes)")
+        ax_m.grid(False)
+        ax_m.set_xlabel(r"$x$ [mm]", fontsize=12.5)
+        ax_m.set_ylabel(r"$y$ [mm]", fontsize=12.5)
+        ax_m.set_title(rf"Graded FE mesh ({len(tris):,} cells, {len(coords):,} nodes)", fontsize=12.5)
         _enable_minor_ticks(ax_m)
+        ax_m.tick_params(axis="both", labelsize=12)
         _panel_label(ax_m, "(a)")
 
         # Zoomed crack-tip inset
-        axins = inset_axes(ax_m, width="42%", height="42%", loc="upper right", borderpad=0.7)
-        axins.triplot(triang, linewidth=0.35, color="#0072B2")
+        axins = inset_axes(ax_m, width="42%", height="42%", loc="upper right", borderpad=0.8)
+        axins.triplot(triang, linewidth=0.40, color="#0072B2")
         axins.set_xlim(tip_xy[0] - tip_half_win, tip_xy[0] + tip_half_win)
         axins.set_ylim(tip_xy[1] - tip_half_win * 0.7, tip_xy[1] + tip_half_win * 0.7)
         axins.set_aspect("equal")
+        axins.grid(False)
         axins.set_xticks([])
         axins.set_yticks([])
         for sp in axins.spines.values():
             sp.set_edgecolor("#D55E00")
-            sp.set_linewidth(0.9)
-        mark_inset(ax_m, axins, loc1=2, loc2=4, fc="none", ec="#D55E00", lw=0.75, ls="--")
+            sp.set_linewidth(1.1)
+        mark_inset(ax_m, axins, loc1=2, loc2=4, fc="none", ec="#D55E00", lw=0.9, ls="--")
     else:
-        fig, ax_c = plt.subplots(figsize=(3.54, 2.8))
+        fig, ax_c = plt.subplots(figsize=(8.0, 5.8))
 
     for i, (label, path) in enumerate(mesh_csvs.items()):
         df = pd.read_csv(path)
@@ -220,15 +227,18 @@ def plot_fig1_convergence(
             color=PALETTE[i % len(PALETTE)],
             marker=MARKERS[i % len(MARKERS)],
             markerfacecolor="white" if i == 0 else PALETTE[i % len(PALETTE)],
-            markeredgewidth=1.0,
+            markeredgewidth=1.2,
+            markersize=6.5,
+            linewidth=2.0,
             label=label,
         )
-    ax_c.set_xlabel(r"Cycle number, $N$")
-    ax_c.set_ylabel(r"Effective crack length, $a$ [mm]")
-    ax_c.set_title("Spatial mesh convergence")
+    ax_c.set_xlabel(r"Cycle number, $N$", fontsize=12.5)
+    ax_c.set_ylabel(r"Effective crack length, $a$ [mm]", fontsize=12.5)
+    ax_c.set_title("Spatial mesh convergence", fontsize=12.5)
     ax_c.grid(True)
     _enable_minor_ticks(ax_c)
-    ax_c.legend(loc="best")
+    ax_c.tick_params(axis="both", labelsize=12)
+    ax_c.legend(loc="best", fontsize=10.5, frameon=True)
     if mesh_xdmf and os.path.exists(mesh_xdmf):
         _panel_label(ax_c, "(b)")
 
@@ -240,7 +250,7 @@ def plot_fig1_convergence(
 # Figure 2: Coupled 2D Crack-Tip Field Contours (Direct from XDMF + HDF5)
 # Uses smooth Gouraud tripcolor, 4 distinct colormaps (one per physical field),
 # PowerNorm contrast tuning, full 4-column grids (4x4 temporal / 3x4 regimes),
-# and exact-height vertical 6-tick colorbars beside every panel.
+# and one shared top horizontal colorbar per column.
 # ---------------------------------------------------------------------------
 _FIELD_META = {
     "d_phase_field": {
@@ -332,18 +342,18 @@ def _format_cbar_ticks(vmin: float, vmax: float, gamma: float = 1.0, n_ticks: in
     return ticks, labels
 
 
-def _layout_contour_grid(n_rows: int, n_cols: int, xlim, ylim, fig_w: float = 7.48):
+def _layout_contour_grid(n_rows: int, n_cols: int, xlim, ylim, fig_w: float = 16.0):
     """
     Compute exact figure height and margins from the data aspect ratio so
     equal-aspect subplots have tight, uniform spacing and one shared top colorbar per column.
     """
     aspect = (ylim[1] - ylim[0]) / max(xlim[1] - xlim[0], 1e-9)
-    left_in = 0.68
-    right_in = 0.14
-    wspace_in = 0.22
-    hspace_in = 0.14
-    top_in = 0.74
-    bot_in = 0.44
+    left_in = 1.15
+    right_in = 0.25
+    wspace_in = 0.38
+    hspace_in = 0.26
+    top_in = 1.15
+    bot_in = 0.72
 
     col_w_in = (fig_w - left_in - right_in - (n_cols - 1) * wspace_in) / n_cols
     row_h_in = col_w_in * aspect
@@ -357,8 +367,8 @@ def _layout_contour_grid(n_rows: int, n_cols: int, xlim, ylim, fig_w: float = 7.
         wspace=wspace_in / col_w_in,
         hspace=hspace_in / row_h_in,
     )
-    cbar_h = 0.11 / fig_h
-    cbar_gap = 0.10 / fig_h
+    cbar_h = 0.20 / fig_h
+    cbar_gap = 0.14 / fig_h
     return fig_w, fig_h, margins, cbar_h, cbar_gap
 
 
@@ -374,18 +384,19 @@ def _add_top_colorbars(fig, axes, field_names, mappables, col_limits, cbar_h, cb
         pad = 0.04 * pos.width
         cax = fig.add_axes([pos.x0 + pad, pos.y1 + cbar_gap, pos.width - 2.0 * pad, cbar_h])
         cb = fig.colorbar(mappables[c], cax=cax, orientation="horizontal")
-        ticks, labels = _format_cbar_ticks(vmin, vmax, gamma=gamma, n_ticks=4)
+        cb.ax.grid(False)
+        ticks, labels = _format_cbar_ticks(vmin, vmax, gamma=gamma, n_ticks=5)
         cb.set_ticks(ticks)
         cb.set_ticklabels(labels)
         cb.ax.xaxis.set_ticks_position("top")
         cb.ax.xaxis.set_label_position("top")
-        cb.set_label(meta["title"], fontsize=8.0, labelpad=4)
-        cb.ax.tick_params(labelsize=6.8, length=2.2, pad=2, direction="in")
+        cb.set_label(meta["title"], fontsize=11.5, labelpad=6)
+        cb.ax.tick_params(labelsize=10.0, length=3.5, width=1.0, pad=2.5, direction="in")
         tick_lbls = cb.ax.get_xticklabels()
         if len(tick_lbls) >= 2:
             tick_lbls[0].set_ha("left")
             tick_lbls[-1].set_ha("right")
-        cb.outline.set_linewidth(0.7)
+        cb.outline.set_linewidth(0.9)
 
 
 def _render_gouraud_cell(ax, triang, arr, cmap: str, vmin: float, vmax: float, gamma: float, xlim, ylim):
@@ -397,6 +408,7 @@ def _render_gouraud_cell(ax, triang, arr, cmap: str, vmin: float, vmax: float, g
     ax.set_ylim(*ylim)
     ax.grid(False)
     _enable_minor_ticks(ax)
+    ax.tick_params(axis="both", which="major", labelsize=11.5)
     return im
 
 
@@ -409,6 +421,7 @@ def plot_fig2_four_fields_2x2(
     out_prefix: str = "figures/fig2_four_fields_2x2",
 ):
     """Spacious 2x2 figure displaying all 4 coupled fields at a single snapshot with top colorbars."""
+    apply_pub_style()
     coords, tris, fdict = load_xdmf_fields(xdmf_path)
     eff_xlim = xlim if xlim is not None else (float(coords[:, 0].min()), float(coords[:, 0].max()))
     eff_ylim = ylim if ylim is not None else (float(coords[:, 1].min()), float(coords[:, 1].max()))
@@ -426,10 +439,10 @@ def plot_fig2_four_fields_2x2(
     triang = mtri.Triangulation(coords[:, 0], coords[:, 1], tris)
 
     aspect = (eff_ylim[1] - eff_ylim[0]) / max(eff_xlim[1] - eff_xlim[0], 1e-9)
-    fig_w = 7.48
-    fig_h = max(2.0 * 3.1 * aspect + 1.55, 3.8)
+    fig_w = 14.0
+    fig_h = max(2.0 * 5.8 * aspect + 2.4, 6.5)
 
-    fig, axes = plt.subplots(2, 2, figsize=(fig_w, fig_h), gridspec_kw={"hspace": 0.48, "wspace": 0.18})
+    fig, axes = plt.subplots(2, 2, figsize=(fig_w, fig_h), gridspec_kw={"hspace": 0.52, "wspace": 0.18})
     for idx, fname in enumerate(field_names[:4]):
         r, c = divmod(idx, 2)
         ax = axes[r, c]
@@ -440,23 +453,24 @@ def plot_fig2_four_fields_2x2(
         im = _render_gouraud_cell(ax, triang, arr, meta["cmap"], vmin, vmax, gamma, eff_xlim, eff_ylim)
         _panel_label(ax, f"({chr(ord('a') + idx)})", x=0.03, y=0.93)
         if c == 0:
-            ax.set_ylabel(r"$y$ [mm]", fontsize=8.5)
+            ax.set_ylabel(r"$y$ [mm]", fontsize=12.0)
         else:
             ax.tick_params(axis="y", which="both", labelleft=False)
         if r == 1:
-            ax.set_xlabel(r"$x$ [mm]", fontsize=8.5)
+            ax.set_xlabel(r"$x$ [mm]", fontsize=12.0)
 
         divider = make_axes_locatable(ax)
-        cax = divider.append_axes("top", size="7.0%", pad=0.08)
+        cax = divider.append_axes("top", size="8.0%", pad=0.12)
         cb = plt.colorbar(im, cax=cax, orientation="horizontal")
+        cb.ax.grid(False)
         ticks, labels = _format_cbar_ticks(vmin, vmax, gamma=gamma, n_ticks=5)
         cb.set_ticks(ticks)
         cb.set_ticklabels(labels)
         cb.ax.xaxis.set_ticks_position("top")
         cb.ax.xaxis.set_label_position("top")
-        cb.set_label(meta["title"], fontsize=8.2, labelpad=4)
-        cb.ax.tick_params(labelsize=7.0, length=2.2, direction="in")
-        cb.outline.set_linewidth(0.7)
+        cb.set_label(meta["title"], fontsize=11.5, labelpad=6)
+        cb.ax.tick_params(labelsize=10.0, length=3.5, direction="in")
+        cb.outline.set_linewidth(0.9)
 
     _save_fig(fig, out_prefix)
 
@@ -473,6 +487,7 @@ def plot_fig2_multifield_contours(
     Full n_rows x 4 (default 3 regimes x 4 fields) 600 DPI Gouraud-shaded grid
     with 4 distinct colormaps and one shared top horizontal colorbar per column.
     """
+    apply_pub_style()
     loaded = []
     for row_label, path in regime_xdmfs.items():
         coords, tris, fdict = load_xdmf_fields(path)
@@ -517,9 +532,9 @@ def plot_fig2_multifield_contours(
             panel_idx += 1
 
             if c == 0:
-                ax.set_ylabel(f"{row_label}\n" + r"$y$ [mm]", fontsize=7.8)
+                ax.set_ylabel(f"{row_label}\n" + r"$y$ [mm]", fontsize=11.0)
             if r == n_rows - 1:
-                ax.set_xlabel(r"$x$ [mm]", fontsize=8.5)
+                ax.set_xlabel(r"$x$ [mm]", fontsize=12.0)
 
     fig.subplots_adjust(**margins)
     _add_top_colorbars(fig, axes, field_names, mappables, col_limits, cbar_h, cbar_gap)
@@ -538,6 +553,7 @@ def plot_fig2_temporal_evolution(
     Full n_rows x 4 (default 4 time levels x 4 fields) temporal evolution figure
     with 4 distinct colormaps, Gouraud shading, and one shared top colorbar per column.
     """
+    apply_pub_style()
     coords, tris, fdict = load_xdmf_fields(xdmf_path)
     first_key = next(k for k in field_names if k in fdict and fdict[k])
     n_times = len(fdict[first_key])
@@ -587,9 +603,9 @@ def plot_fig2_temporal_evolution(
 
             if c == 0:
                 ylbl = rf"$t = {t_val:.0f}\ \mathrm{{s}}$" + "\n" + r"$y$ [mm]" if t_val >= 10 else rf"$t = {t_val:.2f}\ \mathrm{{s}}$" + "\n" + r"$y$ [mm]"
-                ax.set_ylabel(ylbl, fontsize=7.8)
+                ax.set_ylabel(ylbl, fontsize=11.5)
             if r == n_rows - 1:
-                ax.set_xlabel(r"$x$ [mm]", fontsize=8.5)
+                ax.set_xlabel(r"$x$ [mm]", fontsize=12.0)
 
     fig.subplots_adjust(**margins)
     _add_top_colorbars(fig, axes, field_names, mappables, col_limits, cbar_h, cbar_gap)
@@ -610,7 +626,8 @@ def plot_fig3_nist_validation(
     sim_csvs: dict like {"Air (cal.)": "path", "5.5 MPa, 1 Hz (cal.)": "path",
                          "5.5 MPa, 0.1 Hz (blind)": "path", ...}
     """
-    fig, ax = plt.subplots(figsize=(4.6, 3.6))
+    apply_pub_style()
+    fig, ax = plt.subplots(figsize=(8.5, 6.2))
 
     all_dK = []
     for i, (label, path) in enumerate(sim_csvs.items()):
@@ -624,8 +641,9 @@ def plot_fig3_nist_validation(
             color=color,
             marker=MARKERS[i % len(MARKERS)],
             markerfacecolor="white" if is_blind else color,
-            markeredgewidth=1.0,
-            markersize=4.2,
+            markeredgewidth=1.2,
+            markersize=6.5,
+            linewidth=2.0,
             label=label,
         )
 
@@ -636,9 +654,9 @@ def plot_fig3_nist_validation(
                 sub["dK"], sub["da_dN"],
                 linestyle="none",
                 marker="D",
-                markersize=4.0,
+                markersize=6.0,
                 color=PALETTE[j % len(PALETTE)],
-                alpha=0.65,
+                alpha=0.70,
                 label=f"NIST {grp}",
             )
 
@@ -646,15 +664,16 @@ def plot_fig3_nist_validation(
     dK_max = max(all_dK) * 1.15 if all_dK else 35.0
     dK_ref = np.logspace(np.log10(max(dK_min, 4.0)), np.log10(max(dK_max, 35.0)), 100)
     asme_rate = asme_b3112_upper_bound_dadN(dK_ref, R_ratio)
-    ax.loglog(dK_ref, asme_rate, color="#111111", linestyle="-.", linewidth=1.8, label=rf"ASME B31.12 ($R={R_ratio}$)")
+    ax.loglog(dK_ref, asme_rate, color="#111111", linestyle="-.", linewidth=2.1, label=rf"ASME B31.12 ($R={R_ratio}$)")
     ax.fill_between(dK_ref, asme_rate, asme_rate * 2.2, color="#111111", alpha=0.06)
 
-    ax.set_xlabel(r"Stress intensity factor range, $\Delta K\ [\mathrm{MPa}\sqrt{\mathrm{m}}]$")
-    ax.set_ylabel(r"Fatigue crack growth rate, $da/dN\ [\mathrm{mm/cycle}]$")
-    ax.set_title(rf"{grade_label} C(T) validation & blind frequency prediction")
+    ax.set_xlabel(r"Stress intensity factor range, $\Delta K\ [\mathrm{MPa}\sqrt{\mathrm{m}}]$", fontsize=13.0)
+    ax.set_ylabel(r"Fatigue crack growth rate, $da/dN\ [\mathrm{mm/cycle}]$", fontsize=13.0)
+    ax.set_title(rf"{grade_label} C(T) validation & blind frequency prediction", fontsize=13.5)
     ax.grid(True, which="both")
     _enable_minor_ticks(ax, logx=True, logy=True)
-    ax.legend(loc="lower right", ncol=1)
+    ax.tick_params(axis="both", labelsize=12)
+    ax.legend(loc="lower right", ncol=1, fontsize=10.5, frameon=True)
 
     fig.tight_layout()
     _save_fig(fig, out_prefix)
@@ -675,6 +694,7 @@ def plot_fig4_regime_map(
       (a) Universal collapse of normalized acceleration vs. Pi = D_L / (f * l_p^2)
       (b) Crack-length a(N) trajectories across regimes with peak H2 inset
     """
+    apply_pub_style()
     air_res = extract_paris_curve(air_csv)
     rate_air = air_res["C"] * (dK_eval ** air_res["m"])
 
@@ -688,7 +708,7 @@ def plot_fig4_regime_map(
     Pis = np.array([r["Pi"] for r in sweep_res])
     accels = np.array([(r["C"] * (dK_eval ** r["m"])) / rate_air for r in sweep_res])
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.48, 3.15))
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(15.5, 5.6))
 
     # Panel (a): Universal Damkohler master curve
     xlo = min(float(np.min(Pis)) * 0.4, 1e-3)
@@ -696,39 +716,41 @@ def plot_fig4_regime_map(
     ax1.axvspan(xlo, 0.1, color="#DCEAF7", alpha=0.55, label=r"Diffusion-starved ($\Pi \ll 1$)")
     ax1.axvspan(0.1, 10.0, color="#FFF3CD", alpha=0.55, label=r"Transition ($\Pi \sim 1$)")
     ax1.axvspan(10.0, xhi, color="#FADBD8", alpha=0.45, label=r"Saturated ($\Pi \gg 1$)")
-    ax1.axhline(1.0, color="#555555", linestyle=":", linewidth=1.1, label="Air baseline")
+    ax1.axhline(1.0, color="#555555", linestyle=":", linewidth=1.4, label="Air baseline")
 
     ax1.semilogx(
         Pis, accels, color="#111111", marker="o", markerfacecolor="#0072B2",
-        markersize=5.2, linewidth=1.6, label=rf"Phase-field ($\Delta K={dK_eval:g}$)"
+        markersize=7.0, linewidth=2.0, label=rf"Phase-field ($\Delta K={dK_eval:g}$)"
     )
     ax1.set_xlim(xlo, xhi)
-    ax1.set_xlabel(r"Dimensionless Damköhler number, $\Pi = D_L / (f \ell_p^2)$")
-    ax1.set_ylabel(r"Acceleration, $(da/dN)_{\mathrm{H}_2} / (da/dN)_{\mathrm{air}}$")
+    ax1.set_xlabel(r"Dimensionless Damköhler number, $\Pi = D_L / (f \ell_p^2)$", fontsize=12.5)
+    ax1.set_ylabel(r"Acceleration, $(da/dN)_{\mathrm{H}_2} / (da/dN)_{\mathrm{air}}$", fontsize=12.5)
     ax1.grid(True, which="both")
     _enable_minor_ticks(ax1, logx=True, logy=False)
-    ax1.legend(loc="upper left", fontsize=7.0)
+    ax1.tick_params(axis="both", labelsize=12)
+    ax1.legend(loc="upper left", fontsize=10.0, frameon=True)
     _panel_label(ax1, "(a)")
 
     # Panel (b): Crack length evolution + peak c_max inset
-    axins = inset_axes(ax2, width="43%", height="40%", loc="upper left", borderpad=1.8)
+    axins = inset_axes(ax2, width="43%", height="40%", loc="upper left", borderpad=2.2)
     for i, path in enumerate(sweep_csvs):
         df = pd.read_csv(path)
         lbl = sweep_labels[i] if sweep_labels else rf"$\Pi = {sweep_res[i]['Pi']:.1e}$"
         col = PALETTE[i % len(PALETTE)]
-        ax2.plot(df["cycle"], df["a_mm"], color=col, linewidth=1.5, label=lbl)
-        axins.plot(df["cycle"], df["c_max_norm"], color=col, linewidth=1.1)
+        ax2.plot(df["cycle"], df["a_mm"], color=col, linewidth=2.0, label=lbl)
+        axins.plot(df["cycle"], df["c_max_norm"], color=col, linewidth=1.5)
 
-    ax2.set_xlabel(r"Cycle number, $N$")
-    ax2.set_ylabel(r"Effective crack length, $a$ [mm]")
+    ax2.set_xlabel(r"Cycle number, $N$", fontsize=12.5)
+    ax2.set_ylabel(r"Effective crack length, $a$ [mm]", fontsize=12.5)
     ax2.grid(True)
     _enable_minor_ticks(ax2)
-    ax2.legend(loc="lower right", fontsize=6.8)
+    ax2.tick_params(axis="both", labelsize=12)
+    ax2.legend(loc="lower right", fontsize=10.0, frameon=True)
     _panel_label(ax2, "(b)", x=0.02, y=0.96)
 
-    axins.set_xlabel(r"$N$", fontsize=6.5, labelpad=1)
-    axins.set_ylabel(r"$c_{\max}/c_{\mathrm{env}}$", fontsize=6.5, labelpad=1)
-    axins.tick_params(labelsize=6.0, length=2.0, direction="in")
+    axins.set_xlabel(r"$N$", fontsize=9.5, labelpad=2)
+    axins.set_ylabel(r"$c_{\max}/c_{\mathrm{env}}$", fontsize=9.5, labelpad=2)
+    axins.tick_params(labelsize=8.5, length=3.0, direction="in")
     axins.grid(True, alpha=0.3)
 
     fig.tight_layout()
@@ -751,6 +773,7 @@ def plot_fig5_hede_help(
       (a) Paris curves across Air, elastic_hede (optional), ep_hede, and ep_hede_help
       (b) Stacked HEDE % vs. HELP % bar chart with acceleration factors annotated
     """
+    apply_pub_style()
     air_r = extract_paris_curve(air_csv)
     hede_r = extract_paris_curve(ep_hede_csv)
     tot_r = extract_paris_curve(ep_hede_help_csv)
@@ -762,7 +785,7 @@ def plot_fig5_hede_help(
         help_pcts.append(d["HELP_percent"])
         accels.append(d["accel_factor"])
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.48, 3.05))
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(15.5, 5.5))
 
     # Panel (a): Paris mechanism curves
     dK_grid = np.logspace(np.log10(min(dK_list) * 0.85), np.log10(max(dK_list) * 1.15), 80)
@@ -770,42 +793,44 @@ def plot_fig5_hede_help(
     r_hede = hede_r["C"] * (dK_grid ** hede_r["m"])
     r_tot = tot_r["C"] * (dK_grid ** tot_r["m"])
 
-    ax1.loglog(dK_grid, r_air, color="#444444", linestyle=":", linewidth=1.6, label="Air baseline")
+    ax1.loglog(dK_grid, r_air, color="#444444", linestyle=":", linewidth=2.0, label="Air baseline")
     if elastic_hede_csv and os.path.exists(elastic_hede_csv):
         el_r = extract_paris_curve(elastic_hede_csv)
-        ax1.loglog(dK_grid, el_r["C"] * (dK_grid ** el_r["m"]), color="#009E73", linestyle="-.", linewidth=1.4, label=r"Elastic + HEDE")
-    ax1.loglog(dK_grid, r_hede, color="#0072B2", linestyle="--", linewidth=1.7, label=r"EP + HEDE ($\xi_p = 0$)")
-    ax1.loglog(dK_grid, r_tot, color="#D55E00", linestyle="-", linewidth=1.8, label=r"EP + HEDE + HELP ($\xi_p > 0$)")
+        ax1.loglog(dK_grid, el_r["C"] * (dK_grid ** el_r["m"]), color="#009E73", linestyle="-.", linewidth=1.8, label=r"Elastic + HEDE")
+    ax1.loglog(dK_grid, r_hede, color="#0072B2", linestyle="--", linewidth=2.1, label=r"EP + HEDE ($\xi_p = 0$)")
+    ax1.loglog(dK_grid, r_tot, color="#D55E00", linestyle="-", linewidth=2.2, label=r"EP + HEDE + HELP ($\xi_p > 0$)")
     ax1.fill_between(dK_grid, r_air, r_hede, color="#0072B2", alpha=0.12)
     ax1.fill_between(dK_grid, r_hede, r_tot, color="#D55E00", alpha=0.14)
 
-    ax1.set_xlabel(r"$\Delta K\ [\mathrm{MPa}\sqrt{\mathrm{m}}]$")
-    ax1.set_ylabel(r"$da/dN\ [\mathrm{mm/cycle}]$")
+    ax1.set_xlabel(r"$\Delta K\ [\mathrm{MPa}\sqrt{\mathrm{m}}]$", fontsize=12.5)
+    ax1.set_ylabel(r"$da/dN\ [\mathrm{mm/cycle}]$", fontsize=12.5)
     ax1.grid(True, which="both")
     _enable_minor_ticks(ax1, logx=True, logy=True)
-    ax1.legend(loc="lower right", fontsize=7.2)
+    ax1.tick_params(axis="both", labelsize=12)
+    ax1.legend(loc="lower right", fontsize=10.0, frameon=True)
     _panel_label(ax1, "(a)")
 
     # Panel (b): Stacked percentage bar decomposition
     x = np.arange(len(dK_list))
     w = 0.56
-    ax2.bar(x, hede_pcts, width=w, color="#0072B2", edgecolor="#1A1A1A", linewidth=0.6, label="HEDE contribution")
-    ax2.bar(x, help_pcts, width=w, bottom=hede_pcts, color="#D55E00", edgecolor="#1A1A1A", linewidth=0.6, label="HELP contribution")
+    ax2.bar(x, hede_pcts, width=w, color="#0072B2", edgecolor="#1A1A1A", linewidth=0.8, label="HEDE contribution")
+    ax2.bar(x, help_pcts, width=w, bottom=hede_pcts, color="#D55E00", edgecolor="#1A1A1A", linewidth=0.8, label="HELP contribution")
 
     for xi, hp, lp, af in zip(x, hede_pcts, help_pcts, accels):
         if hp >= 12:
-            ax2.text(xi, hp / 2.0, f"{hp:.0f}%", ha="center", va="center", color="white", fontsize=7.5, fontweight="bold")
+            ax2.text(xi, hp / 2.0, f"{hp:.0f}%", ha="center", va="center", color="white", fontsize=10.5, fontweight="bold")
         if lp >= 12:
-            ax2.text(xi, hp + lp / 2.0, f"{lp:.0f}%", ha="center", va="center", color="white", fontsize=7.5, fontweight="bold")
-        ax2.text(xi, 102.0, rf"$\times${af:.1f}", ha="center", va="bottom", color="#222222", fontsize=7.5, fontweight="bold")
+            ax2.text(xi, hp + lp / 2.0, f"{lp:.0f}%", ha="center", va="center", color="white", fontsize=10.5, fontweight="bold")
+        ax2.text(xi, 102.0, rf"$\times${af:.1f}", ha="center", va="bottom", color="#222222", fontsize=10.5, fontweight="bold")
 
     ax2.set_xticks(x)
     ax2.set_xticklabels([f"{k:g}" for k in dK_list])
-    ax2.set_xlabel(r"$\Delta K\ [\mathrm{MPa}\sqrt{\mathrm{m}}]$")
-    ax2.set_ylabel(r"Share of $\mathrm{H}_2$ acceleration [%]")
+    ax2.set_xlabel(r"$\Delta K\ [\mathrm{MPa}\sqrt{\mathrm{m}}]$", fontsize=12.5)
+    ax2.set_ylabel(r"Share of $\mathrm{H}_2$ acceleration [%]", fontsize=12.5)
     ax2.set_ylim(0, 118)
     ax2.grid(True, axis="y")
-    ax2.legend(loc="upper right", ncol=2, fontsize=7.2)
+    ax2.tick_params(axis="both", labelsize=12)
+    ax2.legend(loc="upper right", ncol=2, fontsize=10.0, frameon=True)
     _panel_label(ax2, "(b)")
 
     fig.tight_layout()
@@ -820,6 +845,7 @@ def plot_fig6_modified_paris(
     air_csv: str,
     out_prefix: str = "figures/fig6_modified_paris",
 ):
+    apply_pub_style()
     air_r = extract_paris_curve(air_csv)
     sweep_r = [extract_paris_curve(p) for p in sweep_csvs]
     fit = fit_modified_paris_law(sweep_r, air_r["C"], air_r["m"])
@@ -832,34 +858,36 @@ def plot_fig6_modified_paris(
     r2_C = fit.get("r2_C", 1.0)
     r2_m = fit.get("r2_m", 1.0)
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.48, 3.05))
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(15.5, 5.5))
 
     # Panel (a): log10 C_eff(Pi)
-    ax1.axhline(fit["log10_C_air"], color="#777777", linestyle=":", linewidth=1.1, label="Air limit")
-    ax1.axhline(fit["log10_C_air"] + dC_sat, color="#777777", linestyle="--", linewidth=1.0, label="Saturated limit")
-    ax1.axvline(Pi_c_C, color="#009E73", linestyle="-.", linewidth=1.0, alpha=0.8)
-    ax1.semilogx(Pis, [np.log10(r["C"]) for r in sweep_r], "o", color="#111111", markersize=5.0, label="Phase-field FEM")
+    ax1.axhline(fit["log10_C_air"], color="#777777", linestyle=":", linewidth=1.4, label="Air limit")
+    ax1.axhline(fit["log10_C_air"] + dC_sat, color="#777777", linestyle="--", linewidth=1.3, label="Saturated limit")
+    ax1.axvline(Pi_c_C, color="#009E73", linestyle="-.", linewidth=1.3, alpha=0.8)
+    ax1.semilogx(Pis, [np.log10(r["C"]) for r in sweep_r], "o", color="#111111", markersize=7.0, label="Phase-field FEM")
     ax1.semilogx(Pi_grid, sigmoid_paris(Pi_grid, fit["log10_C_air"], *fit["C_sigmoid_params"]),
-                 color="#D55E00", linewidth=1.8, label=rf"Modified Paris ($R^2={r2_C:.3f}$)")
-    ax1.set_xlabel(r"Dimensionless number, $\Pi = D_L / (f \ell_p^2)$")
-    ax1.set_ylabel(r"$\log_{10} C_{\mathrm{eff}}(\Pi)$")
+                 color="#D55E00", linewidth=2.2, label=rf"Modified Paris ($R^2={r2_C:.3f}$)")
+    ax1.set_xlabel(r"Dimensionless number, $\Pi = D_L / (f \ell_p^2)$", fontsize=12.5)
+    ax1.set_ylabel(r"$\log_{10} C_{\mathrm{eff}}(\Pi)$", fontsize=12.5)
     ax1.grid(True, which="both")
     _enable_minor_ticks(ax1, logx=True, logy=False)
-    ax1.legend(loc="lower right", fontsize=7.0)
+    ax1.tick_params(axis="both", labelsize=12)
+    ax1.legend(loc="lower right", fontsize=10.0, frameon=True)
     _panel_label(ax1, "(a)")
 
     # Panel (b): m_eff(Pi)
-    ax2.axhline(fit["m_air"], color="#777777", linestyle=":", linewidth=1.1, label="Air limit")
-    ax2.axhline(fit["m_air"] + dm_sat, color="#777777", linestyle="--", linewidth=1.0, label="Saturated limit")
-    ax2.axvline(Pi_c_m, color="#009E73", linestyle="-.", linewidth=1.0, alpha=0.8)
-    ax2.semilogx(Pis, [r["m"] for r in sweep_r], "s", color="#111111", markersize=5.0, label="Phase-field FEM")
+    ax2.axhline(fit["m_air"], color="#777777", linestyle=":", linewidth=1.4, label="Air limit")
+    ax2.axhline(fit["m_air"] + dm_sat, color="#777777", linestyle="--", linewidth=1.3, label="Saturated limit")
+    ax2.axvline(Pi_c_m, color="#009E73", linestyle="-.", linewidth=1.3, alpha=0.8)
+    ax2.semilogx(Pis, [r["m"] for r in sweep_r], "s", color="#111111", markersize=7.0, label="Phase-field FEM")
     ax2.semilogx(Pi_grid, sigmoid_paris(Pi_grid, fit["m_air"], *fit["m_sigmoid_params"]),
-                 color="#0072B2", linewidth=1.8, label=rf"Modified Paris ($R^2={r2_m:.3f}$)")
-    ax2.set_xlabel(r"Dimensionless number, $\Pi = D_L / (f \ell_p^2)$")
-    ax2.set_ylabel(r"Paris exponent, $m_{\mathrm{eff}}(\Pi)$")
+                 color="#0072B2", linewidth=2.2, label=rf"Modified Paris ($R^2={r2_m:.3f}$)")
+    ax2.set_xlabel(r"Dimensionless number, $\Pi = D_L / (f \ell_p^2)$", fontsize=12.5)
+    ax2.set_ylabel(r"Paris exponent, $m_{\mathrm{eff}}(\Pi)$", fontsize=12.5)
     ax2.grid(True, which="both")
     _enable_minor_ticks(ax2, logx=True, logy=False)
-    ax2.legend(loc="lower right", fontsize=7.0)
+    ax2.tick_params(axis="both", labelsize=12)
+    ax2.legend(loc="lower right", fontsize=10.0, frameon=True)
     _panel_label(ax2, "(b)")
 
     fig.tight_layout()
