@@ -15,6 +15,9 @@ Covers all 6 manuscript figures:
 """
 import logging
 import os
+import shutil
+import subprocess
+import sys
 import xml.etree.ElementTree as ET
 import numpy as np
 import pandas as pd
@@ -48,38 +51,23 @@ MARKERS = ["o", "s", "^", "D", "v", "P"]
 
 
 def apply_pub_style():
-    """Apply Elsevier Q1 journal typography, inward ticks, and 600 DPI vector settings."""
+    """Apply SciencePlots ['science', 'notebook', 'grid'] + 600 DPI embedded-font vector settings."""
+    try:
+        import scienceplots  # noqa: F401
+    except ImportError:
+        try:
+            subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "scienceplots"])
+            import scienceplots  # noqa: F401
+        except Exception:
+            scienceplots = None
+
+    if "science" in plt.style.available:
+        plt.style.use(["science", "notebook", "grid"])
+        if not shutil.which("latex"):
+            plt.rcParams["text.usetex"] = False
+
     plt.rcParams.update({
-        "font.family": "serif",
-        "font.serif": ["DejaVu Serif", "Computer Modern Roman", "Times New Roman"],
-        "mathtext.fontset": "cm",
-        "font.size": 8.5,
-        "axes.labelsize": 9.5,
-        "axes.titlesize": 9.5,
-        "axes.linewidth": 0.85,
-        "legend.fontsize": 7.5,
-        "legend.frameon": True,
-        "legend.framealpha": 0.9,
-        "legend.edgecolor": "#CCCCCC",
-        "xtick.labelsize": 8.0,
-        "ytick.labelsize": 8.0,
-        "xtick.direction": "in",
-        "ytick.direction": "in",
-        "xtick.top": True,
-        "ytick.right": True,
-        "xtick.major.size": 4.0,
-        "ytick.major.size": 4.0,
-        "xtick.minor.size": 2.2,
-        "ytick.minor.size": 2.2,
-        "xtick.major.width": 0.75,
-        "ytick.major.width": 0.75,
-        "xtick.minor.width": 0.55,
-        "ytick.minor.width": 0.55,
-        "lines.linewidth": 1.6,
-        "lines.markersize": 4.5,
-        "grid.linestyle": "--",
-        "grid.linewidth": 0.5,
-        "grid.alpha": 0.35,
+        "axes.axisbelow": True,
         "savefig.dpi": 600,
         "savefig.bbox": "tight",
         "savefig.pad_inches": 0.04,
@@ -407,6 +395,7 @@ def _render_gouraud_cell(ax, triang, arr, cmap: str, vmin: float, vmax: float, g
     ax.set_aspect("equal")
     ax.set_xlim(*xlim)
     ax.set_ylim(*ylim)
+    ax.grid(False)
     _enable_minor_ticks(ax)
     return im
 
