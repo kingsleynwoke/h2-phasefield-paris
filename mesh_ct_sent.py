@@ -41,6 +41,7 @@ def build_sent_mesh(
     gmsh.option.setNumber("General.Terminal", 0)
     gmsh.model.add("SENT")
 
+    v_len = min(2.0 * notch_half_h, 0.5 * a0)
     pts = [
         gmsh.model.geo.addPoint(0.0, -notch_half_h, 0.0, lc_coarse * 0.25),
         gmsh.model.geo.addPoint(0.0, -H / 2, 0.0, lc_coarse),
@@ -48,7 +49,9 @@ def build_sent_mesh(
         gmsh.model.geo.addPoint(W, H / 2, 0.0, lc_coarse),
         gmsh.model.geo.addPoint(0.0, H / 2, 0.0, lc_coarse),
         gmsh.model.geo.addPoint(0.0, notch_half_h, 0.0, lc_coarse * 0.25),
+        gmsh.model.geo.addPoint(a0 - v_len, notch_half_h, 0.0, max(lc_fine * 2.0, 0.025)),
         gmsh.model.geo.addPoint(a0, 0.0, 0.0, lc_fine),
+        gmsh.model.geo.addPoint(a0 - v_len, -notch_half_h, 0.0, max(lc_fine * 2.0, 0.025)),
     ]
     lines = [gmsh.model.geo.addLine(pts[i], pts[(i + 1) % len(pts)]) for i in range(len(pts))]
     loop = gmsh.model.geo.addCurveLoop(lines)
@@ -97,7 +100,8 @@ def build_ct_mesh(
     y_top = 0.6 * W
     r_pin = 0.125 * W
     y_pin = 0.275 * W
-    notch_h = 0.03 * W
+    notch_h = 0.012 * W
+    v_len = min(2.0 * notch_h, 0.4 * a0)
 
     p0 = gmsh.model.occ.addPoint(x_front, -notch_h, 0.0)
     p1 = gmsh.model.occ.addPoint(x_front, -y_top, 0.0)
@@ -105,9 +109,11 @@ def build_ct_mesh(
     p3 = gmsh.model.occ.addPoint(W, y_top, 0.0)
     p4 = gmsh.model.occ.addPoint(x_front, y_top, 0.0)
     p5 = gmsh.model.occ.addPoint(x_front, notch_h, 0.0)
-    p6 = gmsh.model.occ.addPoint(a0, 0.0, 0.0)
+    p6 = gmsh.model.occ.addPoint(a0 - v_len, notch_h, 0.0)
+    p7 = gmsh.model.occ.addPoint(a0, 0.0, 0.0)
+    p8 = gmsh.model.occ.addPoint(a0 - v_len, -notch_h, 0.0)
 
-    pts = [p0, p1, p2, p3, p4, p5, p6]
+    pts = [p0, p1, p2, p3, p4, p5, p6, p7, p8]
     lines = [gmsh.model.occ.addLine(pts[i], pts[(i + 1) % len(pts)]) for i in range(len(pts))]
     outer_loop = gmsh.model.occ.addCurveLoop(lines)
     outer_surf = gmsh.model.occ.addPlaneSurface([outer_loop])
