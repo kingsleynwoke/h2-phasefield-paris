@@ -20,6 +20,7 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 import matplotlib.tri as mtri
+from matplotlib.colors import Normalize, PowerNorm
 from matplotlib.ticker import AutoMinorLocator, LogLocator
 from mpl_toolkits.axes_grid1 import make_axes_locatable
 from mpl_toolkits.axes_grid1.inset_locator import inset_axes, mark_inset
@@ -249,9 +250,9 @@ def plot_fig1_convergence(
 
 # ---------------------------------------------------------------------------
 # Figure 2: Coupled 2D Crack-Tip Field Contours (Direct from XDMF + HDF5)
-# Uses smooth Gouraud tripcolor (matching legacy FEniCS plot(..., mode="color")),
-# true cropped [min, max] limits, spacious 2-column / 2x2 grids, and exact-height
-# vertical 6-tick colorbars beside each panel.
+# Uses smooth Gouraud tripcolor, 4 distinct colormaps (one per physical field),
+# PowerNorm contrast tuning, full 4-column grids (4x4 temporal / 3x4 regimes),
+# and exact-height vertical 6-tick colorbars beside every panel.
 # ---------------------------------------------------------------------------
 _FIELD_META = {
     "d_phase_field": {
@@ -259,24 +260,28 @@ _FIELD_META = {
         "cmap": "coolwarm",
         "vmin": 0.0,
         "vmax": 1.0,
+        "gamma": 1.0,
     },
     "c_L_normalized": {
         "title": r"Hydrogen, $c_L / c_{\mathrm{env}}$",
-        "cmap": "coolwarm",
+        "cmap": "YlGnBu",
         "vmin": 1.0,
         "vmax": None,
+        "gamma": 1.0,
     },
     "sigma_h_MPa": {
-        "title": r"Hydrostatic stress, $\sigma_h$ [MPa]",
+        "title": r"Hydrostatic, $\sigma_h$ [MPa]",
         "cmap": "YlOrRd",
         "vmin": 0.0,
         "vmax": None,
+        "gamma": 2.0,
     },
     "eq_plastic_strain": {
-        "title": r"Eq. plastic strain, $\bar{\varepsilon}^p$",
-        "cmap": "magma_r",
+        "title": r"Plastic strain, $\bar{\varepsilon}^p$",
+        "cmap": "PuRd",
         "vmin": 0.0,
         "vmax": None,
+        "gamma": 0.55,
     },
 }
 
@@ -288,12 +293,16 @@ def _crop_mask(coords, xlim, ylim):
     )
 
 
-def _compute_field_limits(field_names, cropped_arrays):
-    """Compute true [vmin, vmax] strictly inside the cropped plot window (no percentile crushing)."""
+def _compute_field_limits(field_names, cropped_arrays, intact_ep_arrays=None):
+    """Compute crisp [vmin, vmax] inside the cropped plot window for each field."""
     col_limits = {}
     for fname in field_names:
         meta = _FIELD_META.get(fname, {"vmin": None, "vmax": None})
         vals = cropped_arrays.get(fname, [])
+        if fname == "eq_plastic_strain" and intact_ep_arrays:
+            non_empty = [v for v in intact_ep_arrays if v.size > 0]
+            if non_empty:
+                vals = non_empty
         if not vals:
             col_limits[fname] = (0.0, 1.0)
             continue
@@ -319,15 +328,16 @@ def _compute_field_limits(field_names, cropped_arrays):
     return col_limits
 
 
-def _format_cbar_ticks(vmin: float, vmax: float, n_ticks: int = 6):
-    """Return 6 evenly spaced ticks with clean compact labels (matching state_field_plopt2D)."""
-    ticks = np.linspace(vmin, vmax, n_ticks)
+def _format_cbar_ticks(vmin: float, vmax: float, gamma: float = 1.0, n_ticks: int = 6):
+    """Return 6 visually uniform colorbar ticks (accounting for PowerNorm gamma)."""
+    u = np.linspace(0.0, 1.0, n_ticks)
+    ticks = vmin + (vmax - vmin) * (u ** (1.0 / gamma)) if gamma != 1.0 else (vmin + (vmax - vmin) * u)
     span = abs(vmax - vmin)
     if span >= 50:
         labels = [f"{t:.0f}" for t in ticks]
     elif span >= 2.0:
         labels = [f"{t:.1f}" for t in ticks]
-    elif span >= 0.05:
+    elif span >= 0.20:
         labels = [f"{t:.2f}" for t in ticks]
     else:
         labels = [f"{t:.3f}" for t in ticks]
@@ -336,34 +346,39 @@ def _format_cbar_ticks(vmin: float, vmax: float, n_ticks: int = 6):
 
 def _plot_gouraud_panel(
     ax, triang, arr, title: str, cmap: str, vmin: float, vmax: float,
-    xlim, ylim, show_ylabel: bool = True, show_xlabel: bool = True,
+    xlim, ylim, gamma: float = 1.0,
+    show_ylabel: bool = True, ylabel_text: str = r"$y$ [mm]", show_xlabel: bool = True,
 ):
     """Render one smooth Gouraud-shaded P1 panel with an exact-height vertical 6-tick colorbar."""
     arr_clip = np.clip(arr, vmin, vmax)
+    norm = PowerNorm(gamma=gamma, vmin=vmin, vmax=vmax) if gamma != 1.0 else Normalize(vmin=vmin, vmax=vmax)
     im = ax.tripcolor(
         triang, arr_clip, shading="gouraud", cmap=cmap,
-        vmin=vmin, vmax=vmax, rasterized=True,
+        norm=norm, rasterized=True,
     )
     ax.set_aspect("equal")
     ax.set_xlim(*xlim)
     ax.set_ylim(*ylim)
-    ax.set_title(title, fontsize=8.8, pad=4)
+    ax.set_title(title, fontsize=10.5, pad=4)
     _enable_minor_ticks(ax)
+    ax.tick_params(axis="both", labelsize=9.2)
 
     if show_ylabel:
-        ax.set_ylabel(r"$y$ [mm]", fontsize=8.5)
+        ax.set_ylabel(ylabel_text, fontsize=9.8)
     else:
         ax.tick_params(axis="y", which="both", labelleft=False)
     if show_xlabel:
-        ax.set_xlabel(r"$x$ [mm]", fontsize=8.5)
+        ax.set_xlabel(r"$x$ [mm]", fontsize=9.8)
+    else:
+        ax.tick_params(axis="x", which="both", labelbottom=False)
 
     divider = make_axes_locatable(ax)
-    cax = divider.append_axes("right", size="4.2%", pad=0.06)
+    cax = divider.append_axes("right", size="4.8%", pad=0.06)
     cb = plt.colorbar(im, cax=cax, orientation="vertical")
-    ticks, labels = _format_cbar_ticks(vmin, vmax, n_ticks=6)
+    ticks, labels = _format_cbar_ticks(vmin, vmax, gamma=gamma, n_ticks=6)
     cb.set_ticks(ticks)
     cb.set_ticklabels(labels)
-    cb.ax.tick_params(labelsize=7.2, length=2.5, direction="in")
+    cb.ax.tick_params(labelsize=8.5, length=2.5, direction="in")
     cb.outline.set_linewidth(0.7)
     return im
 
@@ -376,39 +391,41 @@ def plot_fig2_four_fields_2x2(
     ylim=None,
     out_prefix: str = "figures/fig2_four_fields_2x2",
 ):
-    """
-    Spacious double-column 2x2 figure displaying all 4 coupled fields at a single
-    snapshot with Gouraud shading and vertical 6-tick colorbars beside every panel.
-    """
+    """Spacious 2x2 figure displaying all 4 coupled fields at a single snapshot."""
     coords, tris, fdict = load_xdmf_fields(xdmf_path)
     eff_xlim = xlim if xlim is not None else (float(coords[:, 0].min()), float(coords[:, 0].max()))
     eff_ylim = ylim if ylim is not None else (float(coords[:, 1].min()), float(coords[:, 1].max()))
     mask = _crop_mask(coords, eff_xlim, eff_ylim)
 
+    d_arr = fdict["d_phase_field"][time_index][1] if "d_phase_field" in fdict else None
+    intact_mask = mask & (d_arr < 0.85) if d_arr is not None else mask
+
     cropped_arrays = {
         fname: [fdict[fname][time_index][1][mask]]
         for fname in field_names if fname in fdict and fdict[fname]
     }
-    col_limits = _compute_field_limits(field_names, cropped_arrays)
+    intact_ep = [fdict["eq_plastic_strain"][time_index][1][intact_mask]] if "eq_plastic_strain" in fdict else None
+    col_limits = _compute_field_limits(field_names, cropped_arrays, intact_ep_arrays=intact_ep)
     triang = mtri.Triangulation(coords[:, 0], coords[:, 1], tris)
 
     aspect = (eff_ylim[1] - eff_ylim[0]) / max(eff_xlim[1] - eff_xlim[0], 1e-9)
-    fig_w = 7.48
-    panel_w = 3.1
-    fig_h = max(2.0 * panel_w * aspect + 1.35, 3.6)
+    fig_w = 9.6
+    panel_w = 4.0
+    fig_h = max(2.0 * panel_w * aspect + 1.35, 3.8)
 
-    fig, axes = plt.subplots(2, 2, figsize=(fig_w, fig_h), gridspec_kw={"hspace": 0.30, "wspace": 0.24})
+    fig, axes = plt.subplots(2, 2, figsize=(fig_w, fig_h), gridspec_kw={"hspace": 0.28, "wspace": 0.24})
     for idx, fname in enumerate(field_names[:4]):
         r, c = divmod(idx, 2)
         ax = axes[r, c]
-        meta = _FIELD_META.get(fname, {"title": fname, "cmap": "coolwarm"})
+        meta = _FIELD_META.get(fname, {"title": fname, "cmap": "coolwarm", "gamma": 1.0})
         vmin, vmax = col_limits[fname]
         t_val, arr = fdict[fname][time_index]
         letter = chr(ord("a") + idx)
         title = rf"({letter}) {meta['title']} ($t = {t_val:.1f}\ \mathrm{{s}}$)"
         _plot_gouraud_panel(
             ax, triang, arr, title, meta["cmap"], vmin, vmax,
-            eff_xlim, eff_ylim, show_ylabel=(c == 0), show_xlabel=(r == 1),
+            eff_xlim, eff_ylim, gamma=meta.get("gamma", 1.0),
+            show_ylabel=(c == 0), show_xlabel=(r == 1),
         )
 
     _save_fig(fig, out_prefix)
@@ -416,16 +433,15 @@ def plot_fig2_four_fields_2x2(
 
 def plot_fig2_multifield_contours(
     regime_xdmfs: dict,
-    field_names=("c_L_normalized", "d_phase_field"),
+    field_names=("d_phase_field", "c_L_normalized", "sigma_h_MPa", "eq_plastic_strain"),
     xlim=None,
     ylim=None,
     time_index: int = -1,
     out_prefix: str = "figures/fig2_multifield_regimes",
 ):
     r"""
-    Spacious n_rows x 2 600 DPI Gouraud-shaded grid comparing regimes (rows) across
-    two paired fields (default: Hydrogen left, Phase field right) with exact-height
-    vertical 6-tick colorbars beside every panel.
+    Full n_rows x 4 (default 3 regimes x 4 fields) 600 DPI Gouraud-shaded grid
+    with 4 distinct colormaps and exact-height vertical 6-tick colorbars.
     """
     loaded = []
     for row_label, path in regime_xdmfs.items():
@@ -439,21 +455,26 @@ def plot_fig2_multifield_contours(
     eff_ylim = ylim if ylim is not None else (float(coords0[:, 1].min()), float(coords0[:, 1].max()))
 
     cropped_arrays = {fname: [] for fname in field_names}
+    intact_ep = []
     for _, coords, _, fdict in loaded:
         mask = _crop_mask(coords, eff_xlim, eff_ylim)
+        d_arr = fdict["d_phase_field"][time_index][1] if "d_phase_field" in fdict and fdict["d_phase_field"] else None
+        imask = mask & (d_arr < 0.85) if d_arr is not None else mask
+        if "eq_plastic_strain" in fdict and fdict["eq_plastic_strain"]:
+            intact_ep.append(fdict["eq_plastic_strain"][time_index][1][imask])
         for fname in field_names:
             if fname in fdict and fdict[fname]:
                 cropped_arrays[fname].append(fdict[fname][time_index][1][mask])
-    col_limits = _compute_field_limits(field_names, cropped_arrays)
+    col_limits = _compute_field_limits(field_names, cropped_arrays, intact_ep_arrays=intact_ep)
 
     aspect = (eff_ylim[1] - eff_ylim[0]) / max(eff_xlim[1] - eff_xlim[0], 1e-9)
-    fig_w = 7.48
-    panel_w = (fig_w - 1.3) / n_cols
-    fig_h = max(n_rows * panel_w * aspect + 0.55 * n_rows + 0.5, 3.2)
+    fig_w = 3.45 * n_cols
+    panel_w = 2.75
+    fig_h = max(n_rows * panel_w * aspect + 0.45 * n_rows + 0.55, 3.5)
 
     fig, axes = plt.subplots(
         n_rows, n_cols, figsize=(fig_w, fig_h), squeeze=False,
-        gridspec_kw={"hspace": 0.30, "wspace": 0.22},
+        gridspec_kw={"hspace": 0.24, "wspace": 0.26},
     )
 
     panel_idx = 0
@@ -461,16 +482,17 @@ def plot_fig2_multifield_contours(
         triang = mtri.Triangulation(coords[:, 0], coords[:, 1], tris)
         for c, fname in enumerate(field_names):
             ax = axes[r, c]
-            meta = _FIELD_META.get(fname, {"title": fname, "cmap": "coolwarm"})
+            meta = _FIELD_META.get(fname, {"title": fname, "cmap": "coolwarm", "gamma": 1.0})
             vmin, vmax = col_limits[fname]
             letter = chr(ord("a") + panel_idx)
             panel_idx += 1
-            title = f"({letter}) {meta['title']} — {row_label}"
+            title = f"({letter}) {meta['title']}" if r == 0 else f"({letter})"
+            ylbl = f"{row_label}\n" + r"$y$ [mm]"
             if fname in fdict and fdict[fname]:
                 _plot_gouraud_panel(
                     ax, triang, fdict[fname][time_index][1], title, meta["cmap"],
-                    vmin, vmax, eff_xlim, eff_ylim,
-                    show_ylabel=(c == 0), show_xlabel=(r == n_rows - 1),
+                    vmin, vmax, eff_xlim, eff_ylim, gamma=meta.get("gamma", 1.0),
+                    show_ylabel=(c == 0), ylabel_text=ylbl, show_xlabel=(r == n_rows - 1),
                 )
 
     _save_fig(fig, out_prefix)
@@ -478,16 +500,15 @@ def plot_fig2_multifield_contours(
 
 def plot_fig2_temporal_evolution(
     xdmf_path: str,
-    field_names=("c_L_normalized", "d_phase_field"),
+    field_names=("d_phase_field", "c_L_normalized", "sigma_h_MPa", "eq_plastic_strain"),
     time_indices=None,
     xlim=None,
     ylim=None,
     out_prefix: str = "figures/fig2_temporal_evolution",
 ):
     """
-    Spacious n_rows x 2 temporal evolution figure (default: Hydrogen left, Phase field right)
-    with Gouraud shading and exact-height vertical 6-tick colorbars beside every panel,
-    matching the clean layout of thesis Figure 4.3.
+    Full n_rows x 4 (default 4 time levels x 4 fields) temporal evolution figure
+    with 4 distinct colormaps, Gouraud shading, and exact-height vertical 6-tick colorbars.
     """
     coords, tris, fdict = load_xdmf_fields(xdmf_path)
     first_key = next(k for k in field_names if k in fdict and fdict[k])
@@ -508,17 +529,24 @@ def plot_fig2_temporal_evolution(
         fname: [fdict[fname][idx][1][mask] for idx in time_indices if fname in fdict and idx < len(fdict[fname])]
         for fname in field_names
     }
-    col_limits = _compute_field_limits(field_names, cropped_arrays)
+    intact_ep = []
+    if "eq_plastic_strain" in fdict:
+        for idx in time_indices:
+            d_arr = fdict["d_phase_field"][idx][1] if "d_phase_field" in fdict else None
+            imask = mask & (d_arr < 0.85) if d_arr is not None else mask
+            intact_ep.append(fdict["eq_plastic_strain"][idx][1][imask])
+
+    col_limits = _compute_field_limits(field_names, cropped_arrays, intact_ep_arrays=intact_ep)
 
     triang = mtri.Triangulation(coords[:, 0], coords[:, 1], tris)
     aspect = (eff_ylim[1] - eff_ylim[0]) / max(eff_xlim[1] - eff_xlim[0], 1e-9)
-    fig_w = 7.48
-    panel_w = (fig_w - 1.3) / n_cols
-    fig_h = max(n_rows * panel_w * aspect + 0.50 * n_rows + 0.5, 3.2)
+    fig_w = 3.45 * n_cols
+    panel_w = 2.75
+    fig_h = max(n_rows * panel_w * aspect + 0.42 * n_rows + 0.55, 3.5)
 
     fig, axes = plt.subplots(
         n_rows, n_cols, figsize=(fig_w, fig_h), squeeze=False,
-        gridspec_kw={"hspace": 0.30, "wspace": 0.22},
+        gridspec_kw={"hspace": 0.22, "wspace": 0.26},
     )
 
     panel_idx = 0
@@ -526,15 +554,16 @@ def plot_fig2_temporal_evolution(
         t_val = fdict[first_key][tidx][0]
         for c, fname in enumerate(field_names):
             ax = axes[r, c]
-            meta = _FIELD_META.get(fname, {"title": fname, "cmap": "coolwarm"})
+            meta = _FIELD_META.get(fname, {"title": fname, "cmap": "coolwarm", "gamma": 1.0})
             vmin, vmax = col_limits[fname]
             letter = chr(ord("a") + panel_idx)
             panel_idx += 1
-            title = rf"({letter}) {meta['title']} at $t = {t_val:.1f}\ \mathrm{{s}}$"
+            title = f"({letter}) {meta['title']}" if r == 0 else f"({letter})"
+            ylbl = rf"$t = {t_val:.0f}\ \mathrm{{s}}$" + "\n" + r"$y$ [mm]" if t_val >= 10 else rf"$t = {t_val:.2f}\ \mathrm{{s}}$" + "\n" + r"$y$ [mm]"
             _plot_gouraud_panel(
                 ax, triang, fdict[fname][tidx][1], title, meta["cmap"],
-                vmin, vmax, eff_xlim, eff_ylim,
-                show_ylabel=(c == 0), show_xlabel=(r == n_rows - 1),
+                vmin, vmax, eff_xlim, eff_ylim, gamma=meta.get("gamma", 1.0),
+                show_ylabel=(c == 0), ylabel_text=ylbl, show_xlabel=(r == n_rows - 1),
             )
 
     _save_fig(fig, out_prefix)

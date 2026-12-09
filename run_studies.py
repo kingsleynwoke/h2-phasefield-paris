@@ -66,10 +66,8 @@ def run_calibration(
     eff_xlim = xlim if xlim is not None else (4.5, max(7.0, a_max + 1.2))
 
     fig_evol = os.path.join(out_dir, "figures", f"{tag}_evolution")
-    fig_2x2 = os.path.join(out_dir, "figures", f"{tag}_4fields_2x2")
     plot_figures.plot_fig2_temporal_evolution(xdmf_path, xlim=eff_xlim, ylim=ylim, out_prefix=fig_evol)
-    plot_figures.plot_fig2_four_fields_2x2(xdmf_path, time_index=-1, xlim=eff_xlim, ylim=ylim, out_prefix=fig_2x2)
-    _show_images(f"{fig_evol}.png", f"{fig_2x2}.png", width=950)
+    _show_images(f"{fig_evol}.png", width=1100)
     return df
 
 
@@ -192,20 +190,14 @@ def run_fig4_pi_sweep(
         r"Saturated ($\Pi \gg 1$)":         os.path.join(out_dir, "fig2_fields_f0.001Hz.xdmf"),
     }
     fig2_p = os.path.join(out_dir, "figures", "fig2_multifield_regimes")
-    fig2b_p = os.path.join(out_dir, "figures", "fig2b_stress_plasticity_regimes")
     fig4_p = os.path.join(out_dir, "figures", "fig4_regime_map")
     fig6_p = os.path.join(out_dir, "figures", "fig6_modified_paris")
 
-    plot_figures.plot_fig2_multifield_contours(
-        regime_xdmfs, field_names=("c_L_normalized", "d_phase_field"), xlim=xlim, ylim=ylim, out_prefix=fig2_p
-    )
-    plot_figures.plot_fig2_multifield_contours(
-        regime_xdmfs, field_names=("sigma_h_MPa", "eq_plastic_strain"), xlim=xlim, ylim=ylim, out_prefix=fig2b_p
-    )
+    plot_figures.plot_fig2_multifield_contours(regime_xdmfs, xlim=xlim, ylim=ylim, out_prefix=fig2_p)
     plot_figures.plot_fig4_regime_map(sweep_csvs, air_csv, dK_eval=15.0, sweep_labels=sweep_labels, out_prefix=fig4_p)
     fit = plot_figures.plot_fig6_modified_paris(sweep_csvs, air_csv, out_prefix=fig6_p)
     print("Modified Paris fit:", json.dumps(fit, indent=2))
-    _show_images(f"{fig2_p}.png", f"{fig2b_p}.png", f"{fig4_p}.png", f"{fig6_p}.png")
+    _show_images(f"{fig2_p}.png", f"{fig4_p}.png", f"{fig6_p}.png", width=1050)
     return fit
 
 
