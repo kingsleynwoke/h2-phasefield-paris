@@ -263,24 +263,24 @@ _FIELD_META = {
     },
     "c_L_normalized": {
         "title": r"Hydrogen, $c_L / c_{\mathrm{env}}$",
-        "cmap": "YlGnBu",
+        "cmap": "RdYlBu_r",
         "vmin": 1.0,
         "vmax": None,
         "gamma": 1.0,
     },
     "sigma_h_MPa": {
         "title": r"Hydrostatic, $\sigma_h$ [MPa]",
-        "cmap": "YlOrRd",
+        "cmap": "Spectral_r",
         "vmin": 0.0,
         "vmax": None,
-        "gamma": 2.0,
+        "gamma": 1.5,
     },
     "eq_plastic_strain": {
         "title": r"Plastic strain, $\bar{\varepsilon}^p$",
-        "cmap": "PuRd",
+        "cmap": "plasma",
         "vmin": 0.0,
         "vmax": None,
-        "gamma": 0.45,
+        "gamma": 0.55,
     },
 }
 
@@ -397,8 +397,7 @@ def _add_top_colorbars(fig, axes, field_names, mappables, col_limits, cbar_h, cb
         vmin, vmax = col_limits[fname]
         gamma = meta.get("gamma", 1.0)
         pos = axes[0, c].get_position()
-        pad = 0.03 * pos.width
-        cax = fig.add_axes([pos.x0 + pad, pos.y1 + cbar_gap, pos.width - 2.0 * pad, cbar_h])
+        cax = fig.add_axes([pos.x0, pos.y1 + cbar_gap, pos.width, cbar_h])
         cb = fig.colorbar(mappables[c], cax=cax, orientation="horizontal")
         cb.ax.grid(False)
         ticks, labels = _format_cbar_ticks(vmin, vmax, gamma=gamma, n_ticks=5)
