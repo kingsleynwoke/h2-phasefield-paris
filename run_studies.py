@@ -39,7 +39,7 @@ def _sanitize_sent_load(u_max: float, alpha_T_val: float):
     """Auto-scale legacy 25 mm or 2 mm SENT loads to the [0, 20] x [-5, 5] mm V-notch strip."""
     if u_max >= 0.03 or u_max <= 0.005:
         u_scaled = 0.018
-        a_scaled = 0.85
+        a_scaled = 0.25
         print(
             f"Note: Scaled legacy SENT load (u_max={u_max}, alpha_T={alpha_T_val}) "
             f"-> (u_max={u_scaled} mm, alpha_T={a_scaled}) for [0, 20] x [-5, 5] mm strip.",
@@ -53,7 +53,7 @@ def run_calibration(
     out_dir: str = "outputs",
     freq_Hz: float = 0.01,
     u_max: float = 0.018,
-    alpha_T_val: float = 0.85,
+    alpha_T_val: float = 0.25,
     n_cycles: int = 15,
     xlim=None,
     ylim=None,
@@ -83,7 +83,7 @@ def run_calibration(
     return df
 
 
-def run_fig1_verification(out_dir: str = "outputs", resume: bool = True, u_max: float = 0.018, alpha_T_val: float = 0.85):
+def run_fig1_verification(out_dir: str = "outputs", resume: bool = True, u_max: float = 0.018, alpha_T_val: float = 0.25):
     """Study 1 (Fig. 1): Mesh convergence (h/ell = 1/2, 1/4, 1/6) on SENT + 600 DPI figure."""
     u_max, alpha_T_val = _sanitize_sent_load(u_max, alpha_T_val)
     os.makedirs(out_dir, exist_ok=True)
@@ -167,7 +167,7 @@ def run_fig4_pi_sweep(
     out_dir: str = "outputs",
     resume: bool = True,
     u_max: float = 0.018,
-    alpha_T_val: float = 0.85,
+    alpha_T_val: float = 0.25,
     xlim=None,
     ylim=None,
 ):
@@ -221,7 +221,7 @@ def run_fig5_hede_help_ablation(
     out_dir: str = "outputs",
     resume: bool = True,
     u_max: float = 0.018,
-    alpha_T_val: float = 0.85,
+    alpha_T_val: float = 0.25,
     dK_list=(10.0, 15.0, 20.0, 25.0),
 ):
     """Study 4 (Fig. 5): Quantitative HEDE vs. HELP mechanism ablation + 600 DPI figure."""

@@ -88,7 +88,7 @@ def _default_checkpoint_path(csv_out: str, comm) -> str:
 def _save_checkpoint(
     ckpt_path: str, step: int, P_min_cyc: float, P_max_cyc: float, rows: list,
     u, d_old, c_old, ep_xx_old, ep_yy_old, ep_zz_old, ep_xy_old,
-    eq_p_old, psi_p_old, H_field, alpha_bar, alpha_old,
+    eq_p_old, psi_p_old, H_field, alpha_bar, alpha_old, phys_sig=None,
 ):
     """Atomically save full solver state after each step for seamless resume."""
     tmp_path = ckpt_path[:-4] + ".tmp.npz" if ckpt_path.endswith(".npz") else ckpt_path + ".tmp.npz"
@@ -99,6 +99,7 @@ def _save_checkpoint(
         P_min_cyc=np.float64(P_min_cyc),
         P_max_cyc=np.float64(P_max_cyc),
         rows=rows_arr,
+        phys_sig=np.asarray(phys_sig if phys_sig is not None else [], dtype=np.float64),
         u=u.x.array,
         d_old=d_old.x.array,
         c_old=c_old.x.array,
@@ -176,9 +177,10 @@ def run_h2_fatigue(
     d_old = fem.Function(V_s)
     c_norm = fem.Function(V_s, name="c_L_normalized")
     c_old = fem.Function(V_s)
-    c_init_val = 1.0 if p_H2_MPa > 0.0 else 0.0
-    c_norm.x.array[:] = c_init_val
-    c_old.x.array[:] = c_init_val
+    # In-situ gaseous H2: interior steel starts uncharged (0.0); exposed V-notch/crack flanks = 1.0
+    c_bc_val = 1.0 if p_H2_MPa > 0.0 else 0.0
+    c_norm.x.array[:] = 0.0
+    c_old.x.array[:] = 0.0
     sigma_h_fn = fem.Function(V_s, name="sigma_h_MPa")
     eq_p_p1 = fem.Function(V_s, name="eq_plastic_strain")
 
@@ -248,7 +250,11 @@ def run_h2_fatigue(
     else:
         raise ValueError("specimen must be 'SENT' or 'CT'")
 
-    bcs_c = [fem.dirichletbc(PETSc.ScalarType(c_init_val), fem.locate_dofs_geometrical(V_s, exposed), V_s)]
+    bcs_c = [fem.dirichletbc(PETSc.ScalarType(c_bc_val), fem.locate_dofs_geometrical(V_s, exposed), V_s)]
+    if p_H2_MPa > 0.0:
+        exp_dofs = fem.locate_dofs_geometrical(V_s, exposed)
+        c_norm.x.array[exp_dofs] = c_bc_val
+        c_old.x.array[exp_dofs] = c_bc_val
 
     # 1. Mechanical Equilibrium (dolfinx <= 0.9 NewtonSolver and >= 0.10 SNES NonlinearProblem)
     global _SOLVER_COUNTER
@@ -314,7 +320,7 @@ def run_h2_fatigue(
         - D_c * vh_rt_c * c_tr * ufl.inner(ufl.grad(sigma_h_fn), ufl.grad(q)) * ufl.dx
         + eta_crack * crack_mask * c_tr * q * ufl.dx
     )
-    L_c = trap_cap * (c_old / dt) * q * ufl.dx + eta_crack * crack_mask * c_init_val * q * ufl.dx
+    L_c = trap_cap * (c_old / dt) * q * ufl.dx + eta_crack * crack_mask * c_bc_val * q * ufl.dx
     diff_prob = _make_linear_problem(a_c, L_c, bcs=bcs_c, u=c_norm, prefix=f"{pfx}diff_")
 
     # 4. Phase-Field Evolution
@@ -361,6 +367,8 @@ def run_h2_fatigue(
     P_min_cyc = np.inf
     P_max_cyc = -np.inf
 
+    phys_sig = np.array([float(u_max), float(alpha_T_num), float(p_H2_MPa), float(freq_Hz), 2.0], dtype=np.float64)
+
     if resume and os.path.exists(ckpt_path):
         with np.load(ckpt_path) as ckpt:
             shapes_ok = (
@@ -368,7 +376,12 @@ def run_h2_fatigue(
                 and ckpt["d_old"].shape == d_old.x.array.shape
                 and ckpt["H_field"].shape == H_field.x.array.shape
             )
-            if shapes_ok:
+            params_ok = (
+                "phys_sig" in ckpt.files
+                and ckpt["phys_sig"].shape == phys_sig.shape
+                and np.allclose(ckpt["phys_sig"], phys_sig, rtol=1e-6, atol=1e-9)
+            )
+            if shapes_ok and params_ok:
                 start_step = int(ckpt["step"])
                 P_min_cyc = float(ckpt["P_min_cyc"])
                 P_max_cyc = float(ckpt["P_max_cyc"])
@@ -412,7 +425,7 @@ def run_h2_fatigue(
                     )
             elif domain.comm.rank == 0:
                 print(
-                    f"Checkpoint mesh size mismatch ({ckpt_path}) — starting fresh from step 1.",
+                    f"Checkpoint mesh/parameter mismatch ({ckpt_path}) — starting fresh from step 1.",
                     flush=True,
                 )
 
@@ -488,10 +501,11 @@ def run_h2_fatigue(
         P_min_cyc = min(P_min_cyc, P_cur)
         P_max_cyc = max(P_max_cyc, P_cur)
 
-        # Commit fatigue history on loading increments above the endurance threshold alpha_T
+        # Commit fatigue history on loading increments above the elastic bulk endurance gate
         tmp_alpha.interpolate(alpha_expr)
         d_alpha = np.maximum(tmp_alpha.x.array - alpha_old.x.array, 0.0)
-        alpha_bar.x.array[:] += np.where(tmp_alpha.x.array > alpha_T_num, d_alpha, 0.0)
+        alpha_end = max(alpha_T_num, 0.65)
+        alpha_bar.x.array[:] += np.where(tmp_alpha.x.array > alpha_end, d_alpha, 0.0)
         alpha_old.x.array[:] = tmp_alpha.x.array
 
         # Commit step state
@@ -553,7 +567,7 @@ def run_h2_fatigue(
         _save_checkpoint(
             ckpt_path, step, P_min_cyc, P_max_cyc, rows,
             u, d_old, c_old, ep_xx_old, ep_yy_old, ep_zz_old, ep_xy_old,
-            eq_p_old, psi_p_old, H_field, alpha_bar, alpha_old,
+            eq_p_old, psi_p_old, H_field, alpha_bar, alpha_old, phys_sig=phys_sig,
         )
 
     if xdmf:

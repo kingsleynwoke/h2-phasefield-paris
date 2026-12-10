@@ -315,12 +315,12 @@ def _compute_field_limits(field_names, cropped_arrays, intact_ep_arrays=None):
         if fname == "d_phase_field" and float(np.max(all_v)) < 0.05:
             vmax = max(float(np.max(all_v)), 1e-4)
         if fname == "c_L_normalized":
-            if float(np.max(all_v)) > 0.5:
+            if float(np.min(all_v)) < 0.5:
+                vmin = 0.0
+                vmax = max(float(np.max(all_v)), 1.0) if float(np.max(all_v)) > 0.1 else max(float(np.max(all_v)), 1e-3)
+            else:
                 vmin = 1.0
                 vmax = float(np.max(all_v))
-            else:
-                vmin = 0.0
-                vmax = max(float(np.max(all_v)), 1e-3)
         if vmax <= vmin:
             vmax = vmin + max(abs(vmin) * 0.05, 1e-4)
         col_limits[fname] = (vmin, vmax)
