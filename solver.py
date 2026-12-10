@@ -138,7 +138,8 @@ def run_h2_fatigue(
     resume: bool = True,         # Auto-load last saved step checkpoint & continue
     checkpoint_path: str = None,
     alpha_T_val: float = None,   # Optional Carrara fatigue threshold [N/mm^2] (default Gc0 / (12*ell))
-    max_stag_it: int = 15,
+    max_stag_it: int = 40,       # Converged staggered equilibrium at high Delta K (avoids slope flattening)
+    diff_time_scale: float = 15.0,  # Damkohler cycle-jump similarity factor (da_FEM / r_p)^2
 ):
     eps_2d, miehe_split, theta_b_lm, oriani_trap, f_fat = get_ufl_constitutive()
 
@@ -172,7 +173,7 @@ def run_h2_fatigue(
     alpha_T = fem.Constant(domain, PETSc.ScalarType(alpha_T_num))
 
     dt_val = 1.0 / (freq_Hz * steps_per_cycle)
-    dt = fem.Constant(domain, PETSc.ScalarType(dt_val))
+    dt_diff = fem.Constant(domain, PETSc.ScalarType(diff_time_scale * dt_val))
     u_top = fem.Constant(domain, PETSc.ScalarType(0.0))
     u_bot = fem.Constant(domain, PETSc.ScalarType(0.0))
 
@@ -333,12 +334,12 @@ def run_h2_fatigue(
         D_stab = 0.5 * ufl.max_value(v_mag * h_cell - 2.0 * D_c, 0.0)
 
         a_c = (
-            trap_cap * (c_tr / dt) * q * ufl.dx
+            trap_cap * (c_tr / dt_diff) * q * ufl.dx
             + (D_c + D_stab) * ufl.inner(ufl.grad(c_tr), ufl.grad(q)) * ufl.dx
             - D_c * vh_rt_c * c_tr * ufl.inner(ufl.grad(sigma_h_fn), ufl.grad(q)) * ufl.dx
             + eta_crack * crack_mask * c_tr * q * ufl.dx
         )
-        L_c = trap_cap * (c_old / dt) * q * ufl.dx + eta_crack * crack_mask * c_bc_const * q * ufl.dx
+        L_c = trap_cap * (c_old / dt_diff) * q * ufl.dx + eta_crack * crack_mask * c_bc_const * q * ufl.dx
         diff_prob = _make_linear_problem(a_c, L_c, bcs=bcs_c, u=c_norm, prefix=f"{pfx}diff_")
     else:
         diff_prob = None
@@ -396,7 +397,8 @@ def run_h2_fatigue(
 
     phys_sig = np.array([
         float(u_max), float(alpha_T_num), float(p_H2_MPa), float(freq_Hz),
-        float(cfg.sigma_y0), float(cfg.Gc0), float(cfg.xi_help), float(cfg.beta_p), 5.0
+        float(cfg.sigma_y0), float(cfg.Gc0), float(cfg.xi_help), float(cfg.beta_p),
+        float(cfg.dg_b), float(diff_time_scale), float(max_stag_it), 6.0
     ], dtype=np.float64)
     a_stop = 0.57 * W if specimen.upper() == "CT" else 0.50 * W
 
@@ -529,7 +531,7 @@ def run_h2_fatigue(
             pf_prob.solve()
             d.x.array[:] = np.clip(d.x.array, d_old.x.array, 1.0)
 
-            if np.linalg.norm(d.x.array - d_prev) / (np.linalg.norm(d.x.array) + 1e-12) < 1e-4:
+            if np.linalg.norm(d.x.array - d_prev) / (np.linalg.norm(d.x.array) + 1e-12) < 5e-4:
                 break
 
         # Exact reaction force P/B [N/mm] on top pin/edge for ASTM Delta K

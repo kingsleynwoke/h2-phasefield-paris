@@ -131,7 +131,7 @@ def run_fig3_nist_validation(
     (W = 25.4 mm, a0/W = 0.25, R = 0.5 — matching manuscript Section 3) + 600 DPI figure.
     """
     if u_max is None:
-        u_max = {"X52": 0.026, "X65": 0.025, "X70": 0.024}.get(grade.upper(), 0.026)
+        u_max = {"X52": 0.025, "X65": 0.024, "X70": 0.023}.get(grade.upper(), 0.025)
     if alpha_T_val >= 1.5:
         print(
             f"Note: Calibrated C(T) fatigue threshold alpha_T_val={alpha_T_val} -> 0.35 for ASTM E647 Paris sweep.",
