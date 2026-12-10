@@ -135,6 +135,7 @@ def run_h2_fatigue(
     resume: bool = True,         # Auto-load last saved step checkpoint & continue
     checkpoint_path: str = None,
     alpha_T_val: float = None,   # Optional Carrara fatigue threshold [N/mm^2] (default Gc0 / (12*ell))
+    max_stag_it: int = 15,
 ):
     eps_2d, miehe_split, theta_b_lm, oriani_trap, f_fat = get_ufl_constitutive()
 
@@ -232,9 +233,21 @@ def run_h2_fatigue(
     elif specimen.upper() == "CT":
         r_pin = 0.125 * W
         y_pin = 0.275 * W
+        notch_h = 0.012 * W
+        v_len = min(2.0 * notch_h, 0.4 * a0)
         def top_pin(x): return np.isclose(x[0]**2 + (x[1] - y_pin)**2, r_pin**2, atol=0.06 * r_pin)
         def bot_pin(x): return np.isclose(x[0]**2 + (x[1] + y_pin)**2, r_pin**2, atol=0.06 * r_pin)
-        def exposed(x): return np.isclose(x[0], -0.25 * W, atol=1e-3)
+        def exposed(x):
+            on_front = np.isclose(x[0], -0.25 * W, atol=1e-3)
+            on_slot = (
+                (x[0] >= -0.25 * W - 1e-3) & (x[0] <= a0 - v_len + 1e-3)
+                & np.isclose(np.abs(x[1]), notch_h, atol=5e-3)
+            )
+            on_vtip = (
+                (x[0] >= a0 - v_len - 1e-3) & (x[0] <= a0 + 1e-3)
+                & np.isclose(np.abs(x[1]), notch_h * np.maximum((a0 - x[0]) / max(v_len, 1e-9), 0.0), atol=5e-3)
+            )
+            return on_front | on_slot | on_vtip
 
         top_ux_dofs = fem.locate_dofs_geometrical((V_u.sub(0), V_u.sub(0).collapse()[0]), top_pin)[0]
         bot_ux_dofs = fem.locate_dofs_geometrical((V_u.sub(0), V_u.sub(0).collapse()[0]), bot_pin)[0]
@@ -304,24 +317,28 @@ def run_h2_fatigue(
     )
 
     # 3. Stress-Assisted Diffusion + Oriani Trapping + Peclet Stabilization + Moving Crack-Face BC
-    c_tr, q = ufl.TrialFunction(V_s), ufl.TestFunction(V_s)
-    trap_cap = oriani_trap(eq_p, c_norm, c_env_sites, cfg.W_B_trap) if cfg.mode != "elastic_hede" else 1.0
-    eta_crack = fem.Constant(domain, PETSc.ScalarType(1e4 * cfg.D_L / (cfg.ell**2)))
-    crack_mask = ufl.conditional(ufl.ge(d, 0.9), 1.0, 0.0)
+    if p_H2_MPa > 0.0:
+        c_tr, q = ufl.TrialFunction(V_s), ufl.TestFunction(V_s)
+        c_bc_const = fem.Constant(domain, PETSc.ScalarType(c_bc_val))
+        trap_cap = oriani_trap(eq_p, c_norm, c_env_sites, cfg.W_B_trap) if cfg.mode != "elastic_hede" else 1.0
+        eta_crack = fem.Constant(domain, PETSc.ScalarType(1e4 * cfg.D_L / (cfg.ell**2)))
+        crack_mask = ufl.conditional(ufl.ge(d, 0.9), 1.0, 0.0)
 
-    v_drift = -D_c * vh_rt_c * ufl.grad(sigma_h_fn)
-    h_cell = ufl.CellDiameter(domain)
-    v_mag = ufl.sqrt(ufl.inner(v_drift, v_drift) + 1e-30)
-    D_stab = 0.5 * ufl.max_value(v_mag * h_cell - 2.0 * D_c, 0.0)
+        v_drift = -D_c * vh_rt_c * ufl.grad(sigma_h_fn)
+        h_cell = ufl.CellDiameter(domain)
+        v_mag = ufl.sqrt(ufl.inner(v_drift, v_drift) + 1e-30)
+        D_stab = 0.5 * ufl.max_value(v_mag * h_cell - 2.0 * D_c, 0.0)
 
-    a_c = (
-        trap_cap * (c_tr / dt) * q * ufl.dx
-        + (D_c + D_stab) * ufl.inner(ufl.grad(c_tr), ufl.grad(q)) * ufl.dx
-        - D_c * vh_rt_c * c_tr * ufl.inner(ufl.grad(sigma_h_fn), ufl.grad(q)) * ufl.dx
-        + eta_crack * crack_mask * c_tr * q * ufl.dx
-    )
-    L_c = trap_cap * (c_old / dt) * q * ufl.dx + eta_crack * crack_mask * c_bc_val * q * ufl.dx
-    diff_prob = _make_linear_problem(a_c, L_c, bcs=bcs_c, u=c_norm, prefix=f"{pfx}diff_")
+        a_c = (
+            trap_cap * (c_tr / dt) * q * ufl.dx
+            + (D_c + D_stab) * ufl.inner(ufl.grad(c_tr), ufl.grad(q)) * ufl.dx
+            - D_c * vh_rt_c * c_tr * ufl.inner(ufl.grad(sigma_h_fn), ufl.grad(q)) * ufl.dx
+            + eta_crack * crack_mask * c_tr * q * ufl.dx
+        )
+        L_c = trap_cap * (c_old / dt) * q * ufl.dx + eta_crack * crack_mask * c_bc_const * q * ufl.dx
+        diff_prob = _make_linear_problem(a_c, L_c, bcs=bcs_c, u=c_norm, prefix=f"{pfx}diff_")
+    else:
+        diff_prob = None
 
     # 4. Phase-Field Evolution
     d_tr, w = ufl.TrialFunction(V_s), ufl.TestFunction(V_s)
@@ -456,7 +473,7 @@ def run_h2_fatigue(
             u_top.value = PETSc.ScalarType(u_app)
 
         stag_it = 0
-        for stag_it in range(1, 26):
+        for stag_it in range(1, max_stag_it + 1):
             d_prev = d.x.array.copy()
             solve_mech()
 
@@ -486,7 +503,7 @@ def run_h2_fatigue(
             drive = tmp_psi_e.x.array + (cfg.beta_p * psi_p.x.array if cfg.mode != "elastic_hede" else 0.0)
             H_field.x.array[:] = np.maximum(H_field.x.array, drive)
 
-            if p_H2_MPa > 0.0:
+            if diff_prob is not None:
                 proj_sh.solve()
                 diff_prob.solve()
 

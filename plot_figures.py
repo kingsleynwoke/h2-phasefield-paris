@@ -242,8 +242,9 @@ def plot_fig1_convergence(
     ax_c.legend(loc="best", fontsize=10.5, frameon=True)
     if mesh_xdmf and os.path.exists(mesh_xdmf):
         _panel_label(ax_c, "(b)")
-
-    fig.tight_layout()
+        fig.subplots_adjust(wspace=0.20)
+    else:
+        fig.tight_layout()
     _save_fig(fig, out_prefix)
 
 

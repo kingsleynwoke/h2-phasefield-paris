@@ -120,7 +120,9 @@ def run_fig3_nist_validation(
     W: float = 25.4,
     a0: float = 6.35,
     u_max: float = 0.08,
-    alpha_T_val: float = 2.0,
+    alpha_T_val: float = 0.55,
+    n_cycles: int = 15,
+    steps_per_cycle: int = 16,
     nist_csv: str = None,
     resume: bool = True,
 ):
@@ -128,25 +130,33 @@ def run_fig3_nist_validation(
     Study 2 (Fig. 3): ASTM E647 C(T) validation against NIST API 5L X52/X70 data
     (W = 25.4 mm, a0/W = 0.25, R = 0.5 — matching manuscript Section 3) + 600 DPI figure.
     """
+    if alpha_T_val >= 1.5:
+        print(
+            f"Note: Calibrated C(T) fatigue threshold alpha_T_val={alpha_T_val} -> 0.55 for 15-cycle Paris sweep.",
+            flush=True,
+        )
+        alpha_T_val = 0.55
     os.makedirs(out_dir, exist_ok=True)
     cfg = get_steel_preset(grade, mode="ep_hede_help")
     H = 1.2 * W
-    domain = build_ct_mesh(W=W, a0=a0, lc_fine=cfg.ell / 4.0)
+    domain = build_ct_mesh(W=W, a0=a0, lc_fine=cfg.ell / 2.0, band_half_y=0.14)
     run_h2_fatigue(
         domain, cfg, specimen="CT", p_H2_MPa=0.0, freq_Hz=1.0,
-        u_max=u_max, R_ratio=0.5, n_cycles=30, W=W, H=H, a0=a0,
+        u_max=u_max, R_ratio=0.5, n_cycles=n_cycles, steps_per_cycle=steps_per_cycle,
+        W=W, H=H, a0=a0,
         csv_out=os.path.join(out_dir, f"fig3_{grade}_air.csv"),
         xdmf_out=os.path.join(out_dir, f"fig3_{grade}_air.xdmf"),
-        save_every_cycles=5,
+        save_every_cycles=3,
         resume=resume, alpha_T_val=alpha_T_val,
     )
     for f in [1.0, 0.1, 0.01]:
         run_h2_fatigue(
             domain, cfg, specimen="CT", p_H2_MPa=5.5, freq_Hz=f,
-            u_max=u_max, R_ratio=0.5, n_cycles=30, W=W, H=H, a0=a0,
+            u_max=u_max, R_ratio=0.5, n_cycles=n_cycles, steps_per_cycle=steps_per_cycle,
+            W=W, H=H, a0=a0,
             csv_out=os.path.join(out_dir, f"fig3_{grade}_5.5MPa_{f}Hz.csv"),
             xdmf_out=os.path.join(out_dir, f"fig3_{grade}_5.5MPa_{f}Hz.xdmf"),
-            save_every_cycles=5,
+            save_every_cycles=3,
             resume=resume, alpha_T_val=alpha_T_val,
         )
 
@@ -160,7 +170,7 @@ def run_fig3_nist_validation(
     plot_figures.plot_fig3_nist_validation(
         sim_csvs, nist_csv=nist_csv, R_ratio=0.5, grade_label=f"API 5L {grade}", out_prefix=fig_prefix
     )
-    _show_images(f"{fig_prefix}.png", width=650)
+    _show_images(f"{fig_prefix}.png", width=850)
 
 
 def run_fig4_pi_sweep(
@@ -168,20 +178,22 @@ def run_fig4_pi_sweep(
     resume: bool = True,
     u_max: float = 0.018,
     alpha_T_val: float = 0.25,
+    n_cycles: int = 15,
+    steps_per_cycle: int = 16,
     xlim=None,
     ylim=None,
 ):
     """Study 3 (Figs. 2, 4 & 6): Frequency sweep spanning Pi in [1e-3, 1e3] + 600 DPI figures."""
     u_max, alpha_T_val = _sanitize_sent_load(u_max, alpha_T_val)
     os.makedirs(out_dir, exist_ok=True)
-    domain = build_sent_mesh(lc_fine=0.05 / 4.0, band_half_y=0.11, x_fine_max=11.0)
+    domain = build_sent_mesh(lc_fine=0.05 / 2.0, band_half_y=0.14, x_fine_max=11.0)
     cfg_air = get_steel_preset("X52", mode="ep_hede_help")
     run_h2_fatigue(
         domain, cfg_air, specimen="SENT", p_H2_MPa=0.0, freq_Hz=1.0,
-        u_max=u_max, n_cycles=25,
+        u_max=u_max, n_cycles=n_cycles, steps_per_cycle=steps_per_cycle,
         csv_out=os.path.join(out_dir, "fig4_X52_air.csv"),
         xdmf_out=os.path.join(out_dir, "fig2_fields_air.xdmf"),
-        save_every_cycles=5,
+        save_every_cycles=3,
         resume=resume, alpha_T_val=alpha_T_val,
     )
     freqs = [10.0, 1.0, 0.1, 0.01, 0.001]
@@ -189,10 +201,10 @@ def run_fig4_pi_sweep(
         cfg = get_steel_preset("X52", mode="ep_hede_help")
         run_h2_fatigue(
             domain, cfg, specimen="SENT", p_H2_MPa=5.5, freq_Hz=freq,
-            u_max=u_max, n_cycles=25,
+            u_max=u_max, n_cycles=n_cycles, steps_per_cycle=steps_per_cycle,
             csv_out=os.path.join(out_dir, f"fig4_X52_f{freq}Hz.csv"),
             xdmf_out=os.path.join(out_dir, f"fig2_fields_f{freq}Hz.xdmf"),
-            save_every_cycles=5,
+            save_every_cycles=3,
             resume=resume, alpha_T_val=alpha_T_val,
         )
 
@@ -222,20 +234,22 @@ def run_fig5_hede_help_ablation(
     resume: bool = True,
     u_max: float = 0.018,
     alpha_T_val: float = 0.25,
+    n_cycles: int = 15,
+    steps_per_cycle: int = 16,
     dK_list=(10.0, 15.0, 20.0, 25.0),
 ):
     """Study 4 (Fig. 5): Quantitative HEDE vs. HELP mechanism ablation + 600 DPI figure."""
     u_max, alpha_T_val = _sanitize_sent_load(u_max, alpha_T_val)
     os.makedirs(out_dir, exist_ok=True)
-    domain = build_sent_mesh(lc_fine=0.05 / 4.0, band_half_y=0.11, x_fine_max=11.0)
+    domain = build_sent_mesh(lc_fine=0.05 / 2.0, band_half_y=0.14, x_fine_max=11.0)
     for mode in ["elastic_hede", "ep_hede", "ep_hede_help"]:
         cfg = get_steel_preset("X52", mode=mode)
         run_h2_fatigue(
             domain, cfg, specimen="SENT", p_H2_MPa=5.5, freq_Hz=0.1,
-            u_max=u_max, n_cycles=25,
+            u_max=u_max, n_cycles=n_cycles, steps_per_cycle=steps_per_cycle,
             csv_out=os.path.join(out_dir, f"fig5_X52_{mode}_0.1Hz.csv"),
             xdmf_out=os.path.join(out_dir, f"fig5_X52_{mode}_0.1Hz.xdmf"),
-            save_every_cycles=5,
+            save_every_cycles=3,
             resume=resume, alpha_T_val=alpha_T_val,
         )
 

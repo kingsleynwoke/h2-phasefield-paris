@@ -97,9 +97,10 @@ def build_sent_mesh(
 def build_ct_mesh(
     W: float = 25.4,           # mm (1-inch ASTM E647 C(T) specimen matching manuscript Sec. 3)
     a0: float = 6.35,          # mm (a0 / W = 0.25 from load line x = 0)
-    lc_coarse: float = 1.5,
-    lc_fine: float = 0.0125,   # ell / 4 for ell = 0.05 mm
-    band_half_y: float = 0.35,
+    lc_coarse: float = 1.6,
+    lc_fine: float = 0.025,    # ell / 2 (validated by Fig. 1 convergence; pass ell/4 for fine check)
+    band_half_y: float = 0.14,
+    x_fine_max: float = None,
 ):
     """
     ASTM E647 Compact Tension C(T) specimen in 2D plane strain.
@@ -110,6 +111,8 @@ def build_ct_mesh(
       - Pin hole centers: (0, +/- 0.275 * W), radius r = 0.125 * W
       - Pre-crack tip: (a0, 0)
     """
+    if x_fine_max is None:
+        x_fine_max = min(0.80 * W, a0 + 8.5)
     gmsh.initialize()
     gmsh.option.setNumber("General.Terminal", 0)
     gmsh.model.add("CT_ASTM_E647")
@@ -144,11 +147,11 @@ def build_ct_mesh(
     f_box = gmsh.model.mesh.field.add("Box")
     gmsh.model.mesh.field.setNumber(f_box, "VIn", lc_fine)
     gmsh.model.mesh.field.setNumber(f_box, "VOut", lc_coarse)
-    gmsh.model.mesh.field.setNumber(f_box, "XMin", a0 - 1.0)
-    gmsh.model.mesh.field.setNumber(f_box, "XMax", 0.90 * W)
+    gmsh.model.mesh.field.setNumber(f_box, "XMin", a0 - 0.5)
+    gmsh.model.mesh.field.setNumber(f_box, "XMax", x_fine_max)
     gmsh.model.mesh.field.setNumber(f_box, "YMin", -band_half_y)
     gmsh.model.mesh.field.setNumber(f_box, "YMax", band_half_y)
-    gmsh.model.mesh.field.setNumber(f_box, "Thickness", 3.0)
+    gmsh.model.mesh.field.setNumber(f_box, "Thickness", 2.0)
     gmsh.model.mesh.field.setAsBackgroundMesh(f_box)
 
     gmsh.model.addPhysicalGroup(2, [ct_geom[0][1]], tag=1)
