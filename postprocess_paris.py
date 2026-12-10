@@ -76,7 +76,7 @@ def fit_modified_paris_law(sweep_results: list, C_air: float, m_air: float, dK_p
     log_Cpivs = np.array([np.log10(r["C"] * (dK_pivot ** r["m"])) for r in sweep_results], dtype=float)
 
     dC_guess = float(np.clip(np.max(log_Cpivs) - log_Cpiv_air, 0.05, 4.5))
-    dm_guess = float(np.clip(np.max(ms) - m_air, -1.5, 3.5))
+    dm_guess = float(np.clip(ms[int(np.argmax(Pis))] - m_air, -1.5, 3.5))
     Pi_guess = float(np.clip(np.median(Pis), 1e-4, 1e4))
 
     popt_C, _ = curve_fit(

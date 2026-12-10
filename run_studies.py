@@ -258,7 +258,12 @@ def run_fig5_hede_help_ablation(
             resume=resume, alpha_T_val=alpha_T_val,
         )
 
-    for mode in ["elastic_hede", "ep_hede", "ep_hede_help"]:
+    shared_tot_csv = os.path.join(out_dir, f"fig4_X52_f{freq_Hz}Hz.csv")
+    modes_to_run = ["elastic_hede", "ep_hede"]
+    if not (os.path.exists(shared_tot_csv) and resume):
+        modes_to_run.append("ep_hede_help")
+
+    for mode in modes_to_run:
         cfg = get_steel_preset("X52", mode=mode)
         run_h2_fatigue(
             domain, cfg, specimen="SENT", p_H2_MPa=5.5, freq_Hz=freq_Hz,
@@ -271,7 +276,11 @@ def run_fig5_hede_help_ablation(
 
     el_csv = os.path.join(out_dir, f"fig5_X52_elastic_hede_{freq_Hz}Hz.csv")
     hede_csv = os.path.join(out_dir, f"fig5_X52_ep_hede_{freq_Hz}Hz.csv")
-    tot_csv = os.path.join(out_dir, f"fig5_X52_ep_hede_help_{freq_Hz}Hz.csv")
+    tot_csv = (
+        shared_tot_csv
+        if (os.path.exists(shared_tot_csv) and resume)
+        else os.path.join(out_dir, f"fig5_X52_ep_hede_help_{freq_Hz}Hz.csv")
+    )
 
     fig5_p = os.path.join(out_dir, "figures", "fig5_hede_help")
     plot_figures.plot_fig5_hede_help(air_csv, hede_csv, tot_csv, elastic_hede_csv=el_csv, dK_list=dK_list, out_prefix=fig5_p)

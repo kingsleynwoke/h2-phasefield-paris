@@ -218,7 +218,7 @@ def plot_fig1_convergence(
         for sp in axins.spines.values():
             sp.set_edgecolor("#D55E00")
             sp.set_linewidth(1.1)
-        mark_inset(ax_m, axins, loc1=2, loc2=4, fc="none", ec="#D55E00", lw=0.9, ls="--")
+        ax_m.indicate_inset_zoom(axins, edgecolor="#D55E00", linewidth=0.9, linestyle="--", alpha=0.9)
     else:
         fig, ax_c = plt.subplots(figsize=(8.0, 5.8))
 

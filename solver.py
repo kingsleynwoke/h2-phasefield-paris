@@ -368,7 +368,10 @@ def run_h2_fatigue(
     exy_expr = fem.Expression(eps_u[0, 1], pts_dg)
     psi_e_expr = fem.Expression(psi_pos_expr, pts_dg)
     c_cell_expr = fem.Expression(c_norm, pts_dg)
-    alpha_expr = fem.Expression(((1.0 - d) ** 2 + 1e-6) * (psi_pos_expr + cfg.beta_p * psi_p), pts_dg)
+    # HELP slip-band localization amplifies plastic fracture dissipation when xi_help > 0
+    # (reduces identically to cfg.beta_p in Air or ep_hede where xi_help == 0)
+    beta_p_eff_ufl = cfg.beta_p * (1.0 + 4.0 * cfg.xi_help * theta_b)
+    alpha_expr = fem.Expression(((1.0 - d) ** 2 + 1e-6) * (psi_pos_expr + beta_p_eff_ufl * psi_p), pts_dg)
 
     tmp_exx, tmp_eyy, tmp_exy = (fem.Function(V_dg) for _ in range(3))
     tmp_psi_e, tmp_c, tmp_alpha = (fem.Function(V_dg) for _ in range(3))
@@ -391,7 +394,11 @@ def run_h2_fatigue(
     u_max_cur = float(u_max)
     P_target_ct = -1.0
 
-    phys_sig = np.array([float(u_max), float(alpha_T_num), float(p_H2_MPa), float(freq_Hz), 4.0], dtype=np.float64)
+    phys_sig = np.array([
+        float(u_max), float(alpha_T_num), float(p_H2_MPa), float(freq_Hz),
+        float(cfg.sigma_y0), float(cfg.Gc0), float(cfg.xi_help), float(cfg.beta_p), 5.0
+    ], dtype=np.float64)
+    a_stop = 0.57 * W if specimen.upper() == "CT" else 0.50 * W
 
     if resume and os.path.exists(ckpt_path):
         with np.load(ckpt_path) as ckpt:
@@ -487,6 +494,7 @@ def run_h2_fatigue(
             d_prev = d.x.array.copy()
             solve_mech()
 
+            beta_p_eff_cell = cfg.beta_p
             if cfg.mode != "elastic_hede":
                 tmp_exx.interpolate(exx_expr)
                 tmp_eyy.interpolate(eyy_expr)
@@ -508,9 +516,10 @@ def run_h2_fatigue(
                 ep_zz.x.array[:], ep_xy.x.array[:] = nz, nxy
                 eq_p.x.array[:] = neq
                 psi_p.x.array[:] = psi_p_old.x.array + d_wp
+                beta_p_eff_cell = cfg.beta_p * (1.0 + 4.0 * cfg.xi_help * theta_b_cell)
 
             tmp_psi_e.interpolate(psi_e_expr)
-            drive = tmp_psi_e.x.array + (cfg.beta_p * psi_p.x.array if cfg.mode != "elastic_hede" else 0.0)
+            drive = tmp_psi_e.x.array + (beta_p_eff_cell * psi_p.x.array if cfg.mode != "elastic_hede" else 0.0)
             H_field.x.array[:] = np.maximum(H_field.x.array, drive)
 
             if diff_prob is not None:
@@ -598,6 +607,30 @@ def run_h2_fatigue(
                     u_max_cur = min(u_max_cur * comp_ratio, 2.5 * float(u_max))
 
             P_min_cyc, P_max_cyc = np.inf, -np.inf
+
+            # Fine-mesh ligament stop guard: stop cleanly before crack exits refined band
+            if a_eff >= a_stop:
+                if xdmf and (cycle % save_every_cycles != 0):
+                    proj_sh.solve()
+                    proj_eqp.solve()
+                    xdmf.write_function(u, t_new)
+                    xdmf.write_function(d, t_new)
+                    xdmf.write_function(c_norm, t_new)
+                    xdmf.write_function(sigma_h_fn, t_new)
+                    xdmf.write_function(eq_p_p1, t_new)
+                if domain.comm.rank == 0:
+                    print(
+                        f"Reached fine-mesh ligament limit a={a_eff:.2f} mm >= {a_stop:.2f} mm "
+                        f"at Cyc {cycle} — stopping cleanly.",
+                        flush=True,
+                    )
+                _save_checkpoint(
+                    ckpt_path, total_steps, P_min_cyc, P_max_cyc, rows,
+                    u, d_old, c_old, ep_xx_old, ep_yy_old, ep_zz_old, ep_xy_old,
+                    eq_p_old, psi_p_old, H_field, alpha_bar, alpha_old, phys_sig=phys_sig,
+                    u_max_cur=u_max_cur, P_target_ct=P_target_ct,
+                )
+                break
 
         _save_checkpoint(
             ckpt_path, step, P_min_cyc, P_max_cyc, rows,
