@@ -343,10 +343,12 @@ def run_h2_fatigue(
     else:
         diff_prob = None
 
-    # 4. Phase-Field Evolution
+    # 4. Phase-Field Evolution (HEDE-coupled Carrara fatigue threshold: alpha_T_eff = alpha_T * (1 - chi * theta_b))
     d_tr, w = ufl.TrialFunction(V_s), ufl.TestFunction(V_s)
     theta_b = theta_b_lm(c_norm, c_env_sites, cfg.dg_b)
-    Gc_eff = f_fat(alpha_bar, alpha_T) * Gc0_c * (1.0 - cfg.chi_hede * theta_b)
+    hede_factor = 1.0 - cfg.chi_hede * theta_b
+    alpha_T_eff = alpha_T * hede_factor
+    Gc_eff = f_fat(alpha_bar, alpha_T_eff) * Gc0_c * hede_factor
     a_d = (
         Gc_eff * (d_tr / ell_c * w + ell_c * ufl.inner(ufl.grad(d_tr), ufl.grad(w))) * ufl.dx
         + 2.0 * d_tr * H_field * w * ufl.dx
@@ -389,7 +391,7 @@ def run_h2_fatigue(
     u_max_cur = float(u_max)
     P_target_ct = -1.0
 
-    phys_sig = np.array([float(u_max), float(alpha_T_num), float(p_H2_MPa), float(freq_Hz), 3.0], dtype=np.float64)
+    phys_sig = np.array([float(u_max), float(alpha_T_num), float(p_H2_MPa), float(freq_Hz), 4.0], dtype=np.float64)
 
     if resume and os.path.exists(ckpt_path):
         with np.load(ckpt_path) as ckpt:

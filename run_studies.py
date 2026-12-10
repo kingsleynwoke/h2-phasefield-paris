@@ -119,9 +119,9 @@ def run_fig3_nist_validation(
     out_dir: str = "outputs",
     W: float = 25.4,
     a0: float = 6.35,
-    u_max: float = 0.022,
+    u_max: float = None,
     alpha_T_val: float = 0.35,
-    n_cycles: int = 15,
+    n_cycles: int = 18,
     steps_per_cycle: int = 16,
     nist_csv: str = None,
     resume: bool = True,
@@ -130,6 +130,8 @@ def run_fig3_nist_validation(
     Study 2 (Fig. 3): ASTM E647 C(T) validation against NIST API 5L X52/X70 data
     (W = 25.4 mm, a0/W = 0.25, R = 0.5 — matching manuscript Section 3) + 600 DPI figure.
     """
+    if u_max is None:
+        u_max = {"X52": 0.026, "X65": 0.025, "X70": 0.024}.get(grade.upper(), 0.026)
     if alpha_T_val >= 1.5:
         print(
             f"Note: Calibrated C(T) fatigue threshold alpha_T_val={alpha_T_val} -> 0.35 for ASTM E647 Paris sweep.",
@@ -222,8 +224,8 @@ def run_fig4_pi_sweep(
     fig6_p = os.path.join(out_dir, "figures", "fig6_modified_paris")
 
     plot_figures.plot_fig2_multifield_contours(regime_xdmfs, xlim=xlim, ylim=ylim, out_prefix=fig2_p)
-    plot_figures.plot_fig4_regime_map(sweep_csvs, air_csv, dK_eval=15.0, sweep_labels=sweep_labels, out_prefix=fig4_p)
-    fit = plot_figures.plot_fig6_modified_paris(sweep_csvs, air_csv, out_prefix=fig6_p)
+    plot_figures.plot_fig4_regime_map(sweep_csvs, air_csv, dK_eval=18.0, sweep_labels=sweep_labels, out_prefix=fig4_p)
+    fit = plot_figures.plot_fig6_modified_paris(sweep_csvs, air_csv, dK_pivot=18.0, out_prefix=fig6_p)
     print("Modified Paris fit:", json.dumps(fit, indent=2))
     _show_images(f"{fig2_p}.png", f"{fig4_p}.png", f"{fig6_p}.png", width=1400)
     return fit
@@ -236,27 +238,40 @@ def run_fig5_hede_help_ablation(
     alpha_T_val: float = 0.25,
     n_cycles: int = 15,
     steps_per_cycle: int = 16,
-    dK_list=(10.0, 15.0, 20.0, 25.0),
+    freq_Hz: float = 0.01,
+    dK_list=(14.0, 17.0, 20.0, 24.0),
 ):
     """Study 4 (Fig. 5): Quantitative HEDE vs. HELP mechanism ablation + 600 DPI figure."""
     u_max, alpha_T_val = _sanitize_sent_load(u_max, alpha_T_val)
     os.makedirs(out_dir, exist_ok=True)
     domain = build_sent_mesh(lc_fine=0.05 / 2.0, band_half_y=0.14, x_fine_max=11.0)
-    for mode in ["elastic_hede", "ep_hede", "ep_hede_help"]:
-        cfg = get_steel_preset("X52", mode=mode)
+
+    air_csv = os.path.join(out_dir, "fig4_X52_air.csv")
+    if not os.path.exists(air_csv):
+        cfg_air = get_steel_preset("X52", mode="ep_hede_help")
         run_h2_fatigue(
-            domain, cfg, specimen="SENT", p_H2_MPa=5.5, freq_Hz=0.1,
+            domain, cfg_air, specimen="SENT", p_H2_MPa=0.0, freq_Hz=1.0,
             u_max=u_max, n_cycles=n_cycles, steps_per_cycle=steps_per_cycle,
-            csv_out=os.path.join(out_dir, f"fig5_X52_{mode}_0.1Hz.csv"),
-            xdmf_out=os.path.join(out_dir, f"fig5_X52_{mode}_0.1Hz.xdmf"),
+            csv_out=air_csv,
+            xdmf_out=os.path.join(out_dir, "fig2_fields_air.xdmf"),
             save_every_cycles=3,
             resume=resume, alpha_T_val=alpha_T_val,
         )
 
-    air_csv = os.path.join(out_dir, "fig4_X52_air.csv")
-    el_csv = os.path.join(out_dir, "fig5_X52_elastic_hede_0.1Hz.csv")
-    hede_csv = os.path.join(out_dir, "fig5_X52_ep_hede_0.1Hz.csv")
-    tot_csv = os.path.join(out_dir, "fig5_X52_ep_hede_help_0.1Hz.csv")
+    for mode in ["elastic_hede", "ep_hede", "ep_hede_help"]:
+        cfg = get_steel_preset("X52", mode=mode)
+        run_h2_fatigue(
+            domain, cfg, specimen="SENT", p_H2_MPa=5.5, freq_Hz=freq_Hz,
+            u_max=u_max, n_cycles=n_cycles, steps_per_cycle=steps_per_cycle,
+            csv_out=os.path.join(out_dir, f"fig5_X52_{mode}_{freq_Hz}Hz.csv"),
+            xdmf_out=os.path.join(out_dir, f"fig5_X52_{mode}_{freq_Hz}Hz.xdmf"),
+            save_every_cycles=3,
+            resume=resume, alpha_T_val=alpha_T_val,
+        )
+
+    el_csv = os.path.join(out_dir, f"fig5_X52_elastic_hede_{freq_Hz}Hz.csv")
+    hede_csv = os.path.join(out_dir, f"fig5_X52_ep_hede_{freq_Hz}Hz.csv")
+    tot_csv = os.path.join(out_dir, f"fig5_X52_ep_hede_help_{freq_Hz}Hz.csv")
 
     fig5_p = os.path.join(out_dir, "figures", "fig5_hede_help")
     plot_figures.plot_fig5_hede_help(air_csv, hede_csv, tot_csv, elastic_hede_csv=el_csv, dK_list=dK_list, out_prefix=fig5_p)

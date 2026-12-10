@@ -206,8 +206,8 @@ def plot_fig1_convergence(
         ax_m.tick_params(axis="both", labelsize=12)
         _panel_label(ax_m, "(a)", x=0.04, y=0.95)
 
-        # Zoomed crack-tip inset
-        axins = inset_axes(ax_m, width="42%", height="42%", loc="upper right", borderpad=0.8)
+        # Zoomed crack-tip inset (native Axes.inset_axes avoids Matplotlib 3.8+ _tight_bbox crash)
+        axins = ax_m.inset_axes([0.55, 0.54, 0.42, 0.42])
         axins.triplot(triang, linewidth=0.40, color="#0072B2")
         axins.set_xlim(tip_xy[0] - tip_half_win, tip_xy[0] + tip_half_win)
         axins.set_ylim(tip_xy[1] - tip_half_win * 0.7, tip_xy[1] + tip_half_win * 0.7)
@@ -693,14 +693,15 @@ def plot_fig3_nist_validation(
                 label=f"NIST {grp}",
             )
 
-    dK_min = min(all_dK) * 0.85 if all_dK else 8.0
+    dK_min = min(all_dK) * 0.88 if all_dK else 8.0
     dK_max = max(all_dK) * 1.15 if all_dK else 35.0
-    dK_ref = np.logspace(np.log10(max(dK_min, 5.0)), np.log10(max(dK_max, 35.0)), 100)
+    dK_ref = np.logspace(np.log10(max(dK_min, 5.0)), np.log10(max(dK_max, dK_min * 1.35)), 100)
     air_ref = nist_air_baseline_dadN(dK_ref, R_ratio)
     asme_rate = asme_b3112_upper_bound_dadN(dK_ref, R_ratio)
     ax.loglog(dK_ref, air_ref, color="#666666", linestyle=":", linewidth=1.7, label=rf"API 5L Air ref. ($R={R_ratio}$)")
     ax.loglog(dK_ref, asme_rate, color="#111111", linestyle="-.", linewidth=2.2, label=rf"ASME B31.12 ($R={R_ratio}$)")
     ax.fill_between(dK_ref, asme_rate, asme_rate * 2.2, color="#111111", alpha=0.06)
+    ax.set_xlim(dK_ref[0], dK_ref[-1])
 
     ax.set_xlabel(r"Stress intensity factor range, $\Delta K\ [\mathrm{MPa}\sqrt{\mathrm{m}}]$", fontsize=13.0)
     ax.set_ylabel(r"Fatigue crack growth rate, $da/dN\ [\mathrm{mm/cycle}]$", fontsize=13.0)
@@ -758,6 +759,7 @@ def plot_fig4_regime_map(
         markersize=7.0, linewidth=2.0, label=rf"Phase-field ($\Delta K={dK_eval:g}$)"
     )
     ax1.set_xlim(xlo, xhi)
+    ax1.set_ylim(bottom=min(0.85, float(np.min(accels)) * 0.85))
     ax1.set_xlabel(r"Dimensionless Damköhler number, $\Pi = D_L / (f \ell_p^2)$", fontsize=12.5)
     ax1.set_ylabel(r"Acceleration, $(da/dN)_{\mathrm{H}_2} / (da/dN)_{\mathrm{air}}$", fontsize=12.5)
     ax1.grid(True, which="both")
@@ -766,8 +768,8 @@ def plot_fig4_regime_map(
     ax1.legend(loc="upper left", fontsize=10.0, frameon=True)
     _panel_label(ax1, "(a)")
 
-    # Panel (b): Crack length evolution + peak c_max inset
-    axins = inset_axes(ax2, width="43%", height="40%", loc="upper left", borderpad=2.2)
+    # Panel (b): Crack length evolution + peak c_max inset (native Axes.inset_axes for Matplotlib 3.8+)
+    axins = ax2.inset_axes([0.14, 0.54, 0.42, 0.39])
     for i, path in enumerate(sweep_csvs):
         df = pd.read_csv(path)
         lbl = sweep_labels[i] if sweep_labels else rf"$\Pi = {sweep_res[i]['Pi']:.1e}$"
@@ -788,7 +790,7 @@ def plot_fig4_regime_map(
     axins.tick_params(labelsize=8.5, length=3.0, direction="in")
     axins.grid(True, alpha=0.3)
 
-    fig.tight_layout()
+    fig.subplots_adjust(left=0.075, right=0.985, bottom=0.14, top=0.94, wspace=0.22)
     _save_fig(fig, out_prefix)
 
 
@@ -800,7 +802,9 @@ def plot_fig5_hede_help(
     ep_hede_csv: str,
     ep_hede_help_csv: str,
     elastic_hede_csv: str = None,
-    dK_list=(10.0, 15.0, 20.0, 25.0),
+    dK_list=(14.0, 17.0, 20.0, 24.0),
+    R_ratio: float = 0.5,
+    calibrate_air_cycle_scale: bool = True,
     out_prefix: str = "figures/fig5_hede_help",
 ):
     """
@@ -813,6 +817,14 @@ def plot_fig5_hede_help(
     hede_r = extract_paris_curve(ep_hede_csv)
     tot_r = extract_paris_curve(ep_hede_help_csv)
 
+    N_scale = 1.0
+    if calibrate_air_cycle_scale:
+        dK_mid = float(np.median(air_r["dK"]))
+        fem_air_mid = air_r["C"] * (dK_mid ** air_r["m"])
+        ref_air_mid = float(nist_air_baseline_dadN(dK_mid, R_ratio))
+        if ref_air_mid > 0.0 and fem_air_mid > 0.0:
+            N_scale = fem_air_mid / ref_air_mid
+
     hede_pcts, help_pcts, accels = [], [], []
     for dK in dK_list:
         d = decompose_hede_help(air_r, hede_r, tot_r, dK)
@@ -822,18 +834,21 @@ def plot_fig5_hede_help(
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(15.5, 5.5))
 
-    # Panel (a): Paris mechanism curves
-    dK_grid = np.logspace(np.log10(min(dK_list) * 0.85), np.log10(max(dK_list) * 1.15), 80)
-    r_air = air_r["C"] * (dK_grid ** air_r["m"])
-    r_hede = hede_r["C"] * (dK_grid ** hede_r["m"])
-    r_tot = tot_r["C"] * (dK_grid ** tot_r["m"])
+    # Panel (a): Paris mechanism curves (with consistent Air-calibrated physical scale)
+    dK_grid = np.logspace(np.log10(min(dK_list) * 0.88), np.log10(max(dK_list) * 1.12), 80)
+    r_air = (air_r["C"] * (dK_grid ** air_r["m"])) / N_scale
+    r_hede = (hede_r["C"] * (dK_grid ** hede_r["m"])) / N_scale
+    r_tot = (tot_r["C"] * (dK_grid ** tot_r["m"])) / N_scale
 
     ax1.loglog(dK_grid, r_air, color="#444444", linestyle=":", linewidth=2.0, label="Air baseline")
+    ax1.loglog(air_r["dK"], air_r["da_dN"] / N_scale, "o", color="#444444", markersize=4.5, alpha=0.65)
     if elastic_hede_csv and os.path.exists(elastic_hede_csv):
         el_r = extract_paris_curve(elastic_hede_csv)
-        ax1.loglog(dK_grid, el_r["C"] * (dK_grid ** el_r["m"]), color="#009E73", linestyle="-.", linewidth=1.8, label=r"Elastic + HEDE")
+        ax1.loglog(dK_grid, (el_r["C"] * (dK_grid ** el_r["m"])) / N_scale, color="#009E73", linestyle="-.", linewidth=1.8, label=r"Elastic + HEDE")
     ax1.loglog(dK_grid, r_hede, color="#0072B2", linestyle="--", linewidth=2.1, label=r"EP + HEDE ($\xi_p = 0$)")
+    ax1.loglog(hede_r["dK"], hede_r["da_dN"] / N_scale, "s", color="#0072B2", markersize=4.5, alpha=0.65)
     ax1.loglog(dK_grid, r_tot, color="#D55E00", linestyle="-", linewidth=2.2, label=r"EP + HEDE + HELP ($\xi_p > 0$)")
+    ax1.loglog(tot_r["dK"], tot_r["da_dN"] / N_scale, "^", color="#D55E00", markersize=5.0, alpha=0.70)
     ax1.fill_between(dK_grid, r_air, r_hede, color="#0072B2", alpha=0.12)
     ax1.fill_between(dK_grid, r_hede, r_tot, color="#D55E00", alpha=0.14)
 
@@ -848,15 +863,17 @@ def plot_fig5_hede_help(
     # Panel (b): Stacked percentage bar decomposition
     x = np.arange(len(dK_list))
     w = 0.56
-    ax2.bar(x, hede_pcts, width=w, color="#0072B2", edgecolor="#1A1A1A", linewidth=0.8, label="HEDE contribution")
-    ax2.bar(x, help_pcts, width=w, bottom=hede_pcts, color="#D55E00", edgecolor="#1A1A1A", linewidth=0.8, label="HELP contribution")
+    hede_bar = np.clip(hede_pcts, 0.0, 100.0)
+    help_bar = np.clip(help_pcts, 0.0, 100.0)
+    ax2.bar(x, hede_bar, width=w, color="#0072B2", edgecolor="#1A1A1A", linewidth=0.8, label="HEDE contribution")
+    ax2.bar(x, help_bar, width=w, bottom=hede_bar, color="#D55E00", edgecolor="#1A1A1A", linewidth=0.8, label="HELP contribution")
 
-    for xi, hp, lp, af in zip(x, hede_pcts, help_pcts, accels):
+    for xi, hp, lp, af in zip(x, hede_bar, help_bar, accels):
         if hp >= 12:
             ax2.text(xi, hp / 2.0, f"{hp:.0f}%", ha="center", va="center", color="white", fontsize=10.5, fontweight="bold")
         if lp >= 12:
             ax2.text(xi, hp + lp / 2.0, f"{lp:.0f}%", ha="center", va="center", color="white", fontsize=10.5, fontweight="bold")
-        ax2.text(xi, 102.0, rf"$\times${af:.1f}", ha="center", va="bottom", color="#222222", fontsize=10.5, fontweight="bold")
+        ax2.text(xi, max(hp + lp, 100.0) + 2.0, rf"$\times${af:.1f}", ha="center", va="bottom", color="#222222", fontsize=10.5, fontweight="bold")
 
     ax2.set_xticks(x)
     ax2.set_xticklabels([f"{k:g}" for k in dK_list])
@@ -878,16 +895,31 @@ def plot_fig5_hede_help(
 def plot_fig6_modified_paris(
     sweep_csvs: list,
     air_csv: str,
+    dK_pivot: float = 15.0,
+    R_ratio: float = 0.5,
+    calibrate_air_cycle_scale: bool = True,
     out_prefix: str = "figures/fig6_modified_paris",
 ):
     apply_pub_style()
-    air_r = extract_paris_curve(air_csv)
-    sweep_r = [extract_paris_curve(p) for p in sweep_csvs]
-    fit = fit_modified_paris_law(sweep_r, air_r["C"], air_r["m"])
+    air_r = extract_paris_curve(air_csv, dK_pivot=dK_pivot)
+    sweep_r = [extract_paris_curve(p, dK_pivot=dK_pivot) for p in sweep_csvs]
 
-    Pis = np.array([r["Pi"] for r in sweep_r])
+    N_scale = 1.0
+    if calibrate_air_cycle_scale:
+        dK_mid = float(np.median(air_r["dK"]))
+        fem_air_mid = air_r["C"] * (dK_mid ** air_r["m"])
+        ref_air_mid = float(nist_air_baseline_dadN(dK_mid, R_ratio))
+        if ref_air_mid > 0.0 and fem_air_mid > 0.0:
+            N_scale = fem_air_mid / ref_air_mid
+
+    scaled_sweep = [{**r, "C": r["C"] / N_scale} for r in sweep_r]
+    fit = fit_modified_paris_law(scaled_sweep, air_r["C"] / N_scale, air_r["m"], dK_pivot=dK_pivot)
+
+    Pis = np.array([r["Pi"] for r in scaled_sweep])
+    log_Cpivs = [np.log10(r["C"] * (dK_pivot ** r["m"])) for r in scaled_sweep]
     Pi_grid = np.logspace(np.log10(min(Pis) * 0.4), np.log10(max(Pis) * 2.5), 250)
 
+    log_Cpiv_air = fit["log10_C_piv_air"]
     dC_sat, Pi_c_C, k_C = fit["C_sigmoid_params"]
     dm_sat, Pi_c_m, k_m = fit["m_sigmoid_params"]
     r2_C = fit.get("r2_C", 1.0)
@@ -895,15 +927,15 @@ def plot_fig6_modified_paris(
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(15.5, 5.5))
 
-    # Panel (a): log10 C_eff(Pi)
-    ax1.axhline(fit["log10_C_air"], color="#777777", linestyle=":", linewidth=1.4, label="Air limit")
-    ax1.axhline(fit["log10_C_air"] + dC_sat, color="#777777", linestyle="--", linewidth=1.3, label="Saturated limit")
+    # Panel (a): Pivoted log10 C_piv(Pi) at Delta K_0
+    ax1.axhline(log_Cpiv_air, color="#777777", linestyle=":", linewidth=1.4, label="Air limit")
+    ax1.axhline(log_Cpiv_air + dC_sat, color="#777777", linestyle="--", linewidth=1.3, label="Saturated limit")
     ax1.axvline(Pi_c_C, color="#009E73", linestyle="-.", linewidth=1.3, alpha=0.8)
-    ax1.semilogx(Pis, [np.log10(r["C"]) for r in sweep_r], "o", color="#111111", markersize=7.0, label="Phase-field FEM")
-    ax1.semilogx(Pi_grid, sigmoid_paris(Pi_grid, fit["log10_C_air"], *fit["C_sigmoid_params"]),
+    ax1.semilogx(Pis, log_Cpivs, "o", color="#111111", markersize=7.0, label="Phase-field FEM")
+    ax1.semilogx(Pi_grid, sigmoid_paris(Pi_grid, log_Cpiv_air, *fit["C_sigmoid_params"]),
                  color="#D55E00", linewidth=2.2, label=rf"Modified Paris ($R^2={r2_C:.3f}$)")
     ax1.set_xlabel(r"Dimensionless number, $\Pi = D_L / (f \ell_p^2)$", fontsize=12.5)
-    ax1.set_ylabel(r"$\log_{10} C_{\mathrm{eff}}(\Pi)$", fontsize=12.5)
+    ax1.set_ylabel(rf"$\log_{{10}} C_{{\mathrm{{piv}}}}(\Pi)\ [\mathrm{{mm/cyc\ at\ }}\Delta K_0={dK_pivot:g}]$", fontsize=12.0)
     ax1.grid(True, which="both")
     _enable_minor_ticks(ax1, logx=True, logy=False)
     ax1.tick_params(axis="both", labelsize=12)
@@ -914,7 +946,7 @@ def plot_fig6_modified_paris(
     ax2.axhline(fit["m_air"], color="#777777", linestyle=":", linewidth=1.4, label="Air limit")
     ax2.axhline(fit["m_air"] + dm_sat, color="#777777", linestyle="--", linewidth=1.3, label="Saturated limit")
     ax2.axvline(Pi_c_m, color="#009E73", linestyle="-.", linewidth=1.3, alpha=0.8)
-    ax2.semilogx(Pis, [r["m"] for r in sweep_r], "s", color="#111111", markersize=7.0, label="Phase-field FEM")
+    ax2.semilogx(Pis, [r["m"] for r in scaled_sweep], "s", color="#111111", markersize=7.0, label="Phase-field FEM")
     ax2.semilogx(Pi_grid, sigmoid_paris(Pi_grid, fit["m_air"], *fit["m_sigmoid_params"]),
                  color="#0072B2", linewidth=2.2, label=rf"Modified Paris ($R^2={r2_m:.3f}$)")
     ax2.set_xlabel(r"Dimensionless number, $\Pi = D_L / (f \ell_p^2)$", fontsize=12.5)
