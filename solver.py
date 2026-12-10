@@ -400,7 +400,7 @@ def run_h2_fatigue(
         float(cfg.sigma_y0), float(cfg.Gc0), float(cfg.xi_help), float(cfg.beta_p),
         float(cfg.dg_b), float(diff_time_scale), float(max_stag_it), 6.0
     ], dtype=np.float64)
-    a_stop = 0.57 * W if specimen.upper() == "CT" else 0.50 * W
+    a_stop = 0.52 * W if specimen.upper() == "CT" else 0.50 * W
 
     if resume and os.path.exists(ckpt_path):
         with np.load(ckpt_path) as ckpt:

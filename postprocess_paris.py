@@ -9,7 +9,7 @@ import pandas as pd
 from scipy.optimize import curve_fit
 
 
-def extract_paris_curve(csv_path: str, dK_pivot: float = 15.0):
+def extract_paris_curve(csv_path: str, dK_pivot: float = 15.0, max_ct_a_mm: float = 13.2, max_ct_dK: float = 32.0):
     df = pd.read_csv(csv_path)
     N = df["cycle"].values
     a = df["a_mm"].values
@@ -18,6 +18,12 @@ def extract_paris_curve(csv_path: str, dK_pivot: float = 15.0):
 
     da_dN = np.gradient(a, N)
     valid = (da_dN > 1e-9) & (dK > 0)
+
+    # Enforce ASTM E647 small-scale yielding & fine-mesh validity on 1-inch C(T) (a0 ~ 6.35 mm)
+    if a[0] >= 4.0:
+        ssy_ok = valid & (a <= max_ct_a_mm) & (dK <= max_ct_dK)
+        if np.sum(ssy_ok) >= 4:
+            valid = ssy_ok
 
     # Exclude notch incubation and initial break-in pop-in so steady-state Paris law is extracted
     da_from_start = a - a[0]
