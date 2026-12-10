@@ -89,6 +89,7 @@ def _save_checkpoint(
     ckpt_path: str, step: int, P_min_cyc: float, P_max_cyc: float, rows: list,
     u, d_old, c_old, ep_xx_old, ep_yy_old, ep_zz_old, ep_xy_old,
     eq_p_old, psi_p_old, H_field, alpha_bar, alpha_old, phys_sig=None,
+    u_max_cur: float = 0.0, P_target_ct: float = -1.0,
 ):
     """Atomically save full solver state after each step for seamless resume."""
     tmp_path = ckpt_path[:-4] + ".tmp.npz" if ckpt_path.endswith(".npz") else ckpt_path + ".tmp.npz"
@@ -98,6 +99,8 @@ def _save_checkpoint(
         step=np.int64(step),
         P_min_cyc=np.float64(P_min_cyc),
         P_max_cyc=np.float64(P_max_cyc),
+        u_max_cur=np.float64(u_max_cur),
+        P_target_ct=np.float64(P_target_ct),
         rows=rows_arr,
         phys_sig=np.asarray(phys_sig if phys_sig is not None else [], dtype=np.float64),
         u=u.x.array,
@@ -383,8 +386,10 @@ def run_h2_fatigue(
     rows = []
     P_min_cyc = np.inf
     P_max_cyc = -np.inf
+    u_max_cur = float(u_max)
+    P_target_ct = -1.0
 
-    phys_sig = np.array([float(u_max), float(alpha_T_num), float(p_H2_MPa), float(freq_Hz), 2.0], dtype=np.float64)
+    phys_sig = np.array([float(u_max), float(alpha_T_num), float(p_H2_MPa), float(freq_Hz), 3.0], dtype=np.float64)
 
     if resume and os.path.exists(ckpt_path):
         with np.load(ckpt_path) as ckpt:
@@ -402,6 +407,10 @@ def run_h2_fatigue(
                 start_step = int(ckpt["step"])
                 P_min_cyc = float(ckpt["P_min_cyc"])
                 P_max_cyc = float(ckpt["P_max_cyc"])
+                if "u_max_cur" in ckpt.files:
+                    u_max_cur = float(ckpt["u_max_cur"])
+                if "P_target_ct" in ckpt.files:
+                    P_target_ct = float(ckpt["P_target_ct"])
                 rows = [[int(r[0]), *r[1:]] for r in ckpt["rows"].tolist()]
 
                 u.x.array[:] = ckpt["u"]
@@ -460,11 +469,10 @@ def run_h2_fatigue(
     if domain.comm.rank == 0:
         print(f"Setup ready in {time.perf_counter() - t_start:.1f}s. Running time steps...", flush=True)
 
-    u_mean = 0.5 * u_max * (1.0 + R_ratio)
-    u_half = 0.5 * u_max * (1.0 - R_ratio)
-
     for step in range(start_step + 1, total_steps + 1):
         t_new = step * dt_val
+        u_mean = 0.5 * u_max_cur * (1.0 + R_ratio)
+        u_half = 0.5 * u_max_cur * (1.0 - R_ratio)
         u_app = u_mean - u_half * np.cos(2.0 * np.pi * freq_Hz * t_new)
         if specimen.upper() == "CT":
             u_top.value = PETSc.ScalarType(0.5 * u_app)
@@ -579,12 +587,21 @@ def run_h2_fatigue(
                     flush=True,
                 )
 
+            # ASTM E647 constant-Delta-P compliance adjustment for C(T) rising-Delta-K fatigue
+            if specimen.upper() == "CT" and delta_P_per_B > 1e-6:
+                if P_target_ct <= 0.0:
+                    P_target_ct = delta_P_per_B
+                else:
+                    comp_ratio = float(np.clip(P_target_ct / delta_P_per_B, 1.0, 1.18))
+                    u_max_cur = min(u_max_cur * comp_ratio, 2.5 * float(u_max))
+
             P_min_cyc, P_max_cyc = np.inf, -np.inf
 
         _save_checkpoint(
             ckpt_path, step, P_min_cyc, P_max_cyc, rows,
             u, d_old, c_old, ep_xx_old, ep_yy_old, ep_zz_old, ep_xy_old,
             eq_p_old, psi_p_old, H_field, alpha_bar, alpha_old, phys_sig=phys_sig,
+            u_max_cur=u_max_cur, P_target_ct=P_target_ct,
         )
 
     if xdmf:

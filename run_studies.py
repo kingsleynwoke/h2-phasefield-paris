@@ -119,8 +119,8 @@ def run_fig3_nist_validation(
     out_dir: str = "outputs",
     W: float = 25.4,
     a0: float = 6.35,
-    u_max: float = 0.08,
-    alpha_T_val: float = 0.55,
+    u_max: float = 0.022,
+    alpha_T_val: float = 0.35,
     n_cycles: int = 15,
     steps_per_cycle: int = 16,
     nist_csv: str = None,
@@ -132,10 +132,10 @@ def run_fig3_nist_validation(
     """
     if alpha_T_val >= 1.5:
         print(
-            f"Note: Calibrated C(T) fatigue threshold alpha_T_val={alpha_T_val} -> 0.55 for 15-cycle Paris sweep.",
+            f"Note: Calibrated C(T) fatigue threshold alpha_T_val={alpha_T_val} -> 0.35 for ASTM E647 Paris sweep.",
             flush=True,
         )
-        alpha_T_val = 0.55
+        alpha_T_val = 0.35
     os.makedirs(out_dir, exist_ok=True)
     cfg = get_steel_preset(grade, mode="ep_hede_help")
     H = 1.2 * W

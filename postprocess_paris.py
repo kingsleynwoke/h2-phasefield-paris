@@ -18,6 +18,10 @@ def extract_paris_curve(csv_path: str):
 
     da_dN = np.gradient(a, N)
     valid = (da_dN > 1e-9) & (dK > 0)
+    # Exclude initial notch incubation points (a - a0 < 0.04 mm) when active propagation exists
+    active = valid & ((a - a[0]) >= 0.04) & (da_dN >= 0.05 * float(np.max(da_dN[valid])) if np.any(valid) else False)
+    if np.sum(active) >= 3:
+        valid = active
     if np.sum(valid) < 2:
         raise ValueError(
             f"Not enough active crack-growth points in {csv_path} to fit Paris' Law "
@@ -79,6 +83,15 @@ def decompose_hede_help(air_res: dict, ep_hede_res: dict, ep_hede_help_res: dict
         "HEDE_percent": float(hede_pct),
         "HELP_percent": float(help_pct),
     }
+
+
+def nist_air_baseline_dadN(dK_MPa_sqrtm: np.ndarray, R_ratio: float = 0.5) -> np.ndarray:
+    """
+    Reference ferritic API 5L pipeline steel in-air fatigue crack growth curve [mm/cycle]
+    (Slifka et al. 2018 / ASME BPVC Sec. XI air baseline scaled for load ratio R).
+    """
+    f_R = ((2.88 - R_ratio) / (2.88 - 0.1)) ** (-1.0)
+    return 1.03e-8 * f_R * (np.asarray(dK_MPa_sqrtm, dtype=float) ** 3.00)
 
 
 def asme_b3112_upper_bound_dadN(dK_MPa_sqrtm: np.ndarray, R_ratio: float = 0.5) -> np.ndarray:

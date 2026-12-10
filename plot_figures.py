@@ -35,6 +35,7 @@ from postprocess_paris import (
     sigmoid_paris,
     fit_modified_paris_law,
     decompose_hede_help,
+    nist_air_baseline_dadN,
     asme_b3112_upper_bound_dadN,
 )
 
@@ -633,23 +634,42 @@ def plot_fig3_nist_validation(
     nist_csv: str = None,
     R_ratio: float = 0.5,
     grade_label: str = "API 5L X52",
+    calibrate_air_cycle_scale: bool = True,
     out_prefix: str = "figures/fig3_validation",
 ):
     """
     sim_csvs: dict like {"Air (cal.)": "path", "5.5 MPa, 1 Hz (cal.)": "path",
                          "5.5 MPa, 0.1 Hz (blind)": "path", ...}
+    When `calibrate_air_cycle_scale=True`, calibrates one single cycle-jump factor N_scale
+    strictly on the Air curve against the NIST/ASME in-air baseline and applies it blindly
+    (zero refitting) to all H2 frequencies.
     """
     apply_pub_style()
-    fig, ax = plt.subplots(figsize=(8.5, 6.2))
+    fig, ax = plt.subplots(figsize=(8.8, 6.4))
+
+    extracted = {label: extract_paris_curve(path) for label, path in sim_csvs.items()}
+    N_scale = 1.0
+    if calibrate_air_cycle_scale:
+        air_key = next((k for k in extracted if "air" in k.lower()), None)
+        if air_key is not None:
+            air_res = extracted[air_key]
+            dK_mid = float(np.median(air_res["dK"]))
+            fem_air_mid = air_res["C"] * (dK_mid ** air_res["m"])
+            ref_air_mid = float(nist_air_baseline_dadN(dK_mid, R_ratio))
+            if ref_air_mid > 0.0 and fem_air_mid > 0.0:
+                N_scale = fem_air_mid / ref_air_mid
 
     all_dK = []
-    for i, (label, path) in enumerate(sim_csvs.items()):
-        res = extract_paris_curve(path)
-        all_dK.extend(res["dK"].tolist())
+    print(f"--- {grade_label} Paris Summary (Air-calibrated N_scale = {N_scale:.1f} cycles/sim-cycle) ---")
+    for i, (label, res) in enumerate(extracted.items()):
+        dK_vals = res["dK"]
+        rate_vals = res["da_dN"] / N_scale
+        all_dK.extend(dK_vals.tolist())
         is_blind = "blind" in label.lower()
         color = PALETTE[i % len(PALETTE)]
+        print(f"  {label:28s} | m={res['m']:.2f} | C={res['C']/N_scale:.2e} | Pi_med={res['Pi']:.2e}")
         ax.loglog(
-            res["dK"], res["da_dN"],
+            dK_vals, rate_vals,
             linestyle="--" if is_blind else "-",
             color=color,
             marker=MARKERS[i % len(MARKERS)],
@@ -673,11 +693,13 @@ def plot_fig3_nist_validation(
                 label=f"NIST {grp}",
             )
 
-    dK_min = min(all_dK) * 0.85 if all_dK else 6.0
+    dK_min = min(all_dK) * 0.85 if all_dK else 8.0
     dK_max = max(all_dK) * 1.15 if all_dK else 35.0
-    dK_ref = np.logspace(np.log10(max(dK_min, 4.0)), np.log10(max(dK_max, 35.0)), 100)
+    dK_ref = np.logspace(np.log10(max(dK_min, 5.0)), np.log10(max(dK_max, 35.0)), 100)
+    air_ref = nist_air_baseline_dadN(dK_ref, R_ratio)
     asme_rate = asme_b3112_upper_bound_dadN(dK_ref, R_ratio)
-    ax.loglog(dK_ref, asme_rate, color="#111111", linestyle="-.", linewidth=2.1, label=rf"ASME B31.12 ($R={R_ratio}$)")
+    ax.loglog(dK_ref, air_ref, color="#666666", linestyle=":", linewidth=1.7, label=rf"API 5L Air ref. ($R={R_ratio}$)")
+    ax.loglog(dK_ref, asme_rate, color="#111111", linestyle="-.", linewidth=2.2, label=rf"ASME B31.12 ($R={R_ratio}$)")
     ax.fill_between(dK_ref, asme_rate, asme_rate * 2.2, color="#111111", alpha=0.06)
 
     ax.set_xlabel(r"Stress intensity factor range, $\Delta K\ [\mathrm{MPa}\sqrt{\mathrm{m}}]$", fontsize=13.0)
@@ -686,7 +708,7 @@ def plot_fig3_nist_validation(
     ax.grid(True, which="both")
     _enable_minor_ticks(ax, logx=True, logy=True)
     ax.tick_params(axis="both", labelsize=12)
-    ax.legend(loc="lower right", ncol=1, fontsize=10.5, frameon=True)
+    ax.legend(loc="lower right", ncol=1, fontsize=10.0, frameon=True)
 
     fig.tight_layout()
     _save_fig(fig, out_prefix)
