@@ -178,8 +178,8 @@ def load_xdmf_fields(xdmf_path: str):
 def plot_fig1_convergence(
     mesh_csvs: dict,
     mesh_xdmf: str = None,
-    tip_xy: tuple = (0.20, 0.0),
-    tip_half_win: float = 0.25,
+    tip_xy: tuple = (1.0, 0.0),
+    tip_half_win: float = 0.8,
     out_prefix: str = "figures/fig1_convergence",
 ):
     """

@@ -36,13 +36,13 @@ def _show_images(*png_paths, width: int = 1350):
 
 
 def _sanitize_sent_load(u_max: float, alpha_T_val: float):
-    """Auto-scale legacy 25 mm SENT loads (e.g., u_max=0.04) to the [0, 4] x [-1, 1] mm strip."""
-    if u_max >= 0.015:
-        u_scaled = round(u_max * (2.125 / 25.0), 5)
-        a_scaled = 0.45 if alpha_T_val >= 0.9 else alpha_T_val
+    """Auto-scale legacy 25 mm or 2 mm SENT loads to the [0, 20] x [-5, 5] mm V-notch strip."""
+    if u_max >= 0.03 or u_max <= 0.005:
+        u_scaled = 0.018
+        a_scaled = 0.85
         print(
-            f"Note: Scaled legacy 25 mm load (u_max={u_max}, alpha_T={alpha_T_val}) "
-            f"-> (u_max={u_scaled} mm, alpha_T={a_scaled}) for [0, 4] x [-1, 1] mm SENT strip.",
+            f"Note: Scaled legacy SENT load (u_max={u_max}, alpha_T={alpha_T_val}) "
+            f"-> (u_max={u_scaled} mm, alpha_T={a_scaled}) for [0, 20] x [-5, 5] mm strip.",
             flush=True,
         )
         return u_scaled, a_scaled
@@ -52,14 +52,14 @@ def _sanitize_sent_load(u_max: float, alpha_T_val: float):
 def run_calibration(
     out_dir: str = "outputs",
     freq_Hz: float = 0.01,
-    u_max: float = 0.0034,
-    alpha_T_val: float = 0.45,
+    u_max: float = 0.018,
+    alpha_T_val: float = 0.85,
     n_cycles: int = 15,
     xlim=None,
     ylim=None,
     resume: bool = True,
 ):
-    """15-cycle SENT calibration at f=0.01 Hz on the [0, 4] x [-1, 1] V-notch strip."""
+    """15-cycle SENT calibration at f=0.01 Hz on the [0, 20] x [-5, 5] mm V-notch strip."""
     u_max, alpha_T_val = _sanitize_sent_load(u_max, alpha_T_val)
     os.makedirs(out_dir, exist_ok=True)
     cfg = get_steel_preset("X52", mode="ep_hede_help")
@@ -83,13 +83,13 @@ def run_calibration(
     return df
 
 
-def run_fig1_verification(out_dir: str = "outputs", resume: bool = True, u_max: float = 0.0034, alpha_T_val: float = 0.45):
+def run_fig1_verification(out_dir: str = "outputs", resume: bool = True, u_max: float = 0.018, alpha_T_val: float = 0.85):
     """Study 1 (Fig. 1): Mesh convergence (h/ell = 1/2, 1/4, 1/6) on SENT + 600 DPI figure."""
     u_max, alpha_T_val = _sanitize_sent_load(u_max, alpha_T_val)
     os.makedirs(out_dir, exist_ok=True)
     for ratio in [2.0, 4.0, 6.0]:
         cfg = get_steel_preset("X52", mode="elastic_hede")
-        domain = build_sent_mesh(lc_fine=cfg.ell / ratio)
+        domain = build_sent_mesh(lc_fine=cfg.ell / ratio, band_half_y=0.11, x_fine_max=10.0)
         run_h2_fatigue(
             domain, cfg, specimen="SENT", p_H2_MPa=5.5, freq_Hz=1.0,
             u_max=u_max, n_cycles=5,
@@ -107,8 +107,8 @@ def run_fig1_verification(out_dir: str = "outputs", resume: bool = True, u_max: 
     plot_figures.plot_fig1_convergence(
         mesh_csvs,
         mesh_xdmf=os.path.join(out_dir, "fig1_mesh_ell_over_4.xdmf"),
-        tip_xy=(0.20, 0.0),
-        tip_half_win=0.25,
+        tip_xy=(1.0, 0.0),
+        tip_half_win=0.8,
         out_prefix=fig_prefix,
     )
     _show_images(f"{fig_prefix}.png", width=1300)
@@ -166,15 +166,15 @@ def run_fig3_nist_validation(
 def run_fig4_pi_sweep(
     out_dir: str = "outputs",
     resume: bool = True,
-    u_max: float = 0.0034,
-    alpha_T_val: float = 0.45,
+    u_max: float = 0.018,
+    alpha_T_val: float = 0.85,
     xlim=None,
     ylim=None,
 ):
     """Study 3 (Figs. 2, 4 & 6): Frequency sweep spanning Pi in [1e-3, 1e3] + 600 DPI figures."""
     u_max, alpha_T_val = _sanitize_sent_load(u_max, alpha_T_val)
     os.makedirs(out_dir, exist_ok=True)
-    domain = build_sent_mesh(lc_fine=0.05 / 4.0)
+    domain = build_sent_mesh(lc_fine=0.05 / 4.0, band_half_y=0.11, x_fine_max=11.0)
     cfg_air = get_steel_preset("X52", mode="ep_hede_help")
     run_h2_fatigue(
         domain, cfg_air, specimen="SENT", p_H2_MPa=0.0, freq_Hz=1.0,
@@ -220,14 +220,14 @@ def run_fig4_pi_sweep(
 def run_fig5_hede_help_ablation(
     out_dir: str = "outputs",
     resume: bool = True,
-    u_max: float = 0.0034,
-    alpha_T_val: float = 0.45,
+    u_max: float = 0.018,
+    alpha_T_val: float = 0.85,
     dK_list=(10.0, 15.0, 20.0, 25.0),
 ):
     """Study 4 (Fig. 5): Quantitative HEDE vs. HELP mechanism ablation + 600 DPI figure."""
     u_max, alpha_T_val = _sanitize_sent_load(u_max, alpha_T_val)
     os.makedirs(out_dir, exist_ok=True)
-    domain = build_sent_mesh(lc_fine=0.05 / 4.0)
+    domain = build_sent_mesh(lc_fine=0.05 / 4.0, band_half_y=0.11, x_fine_max=11.0)
     for mode in ["elastic_hede", "ep_hede", "ep_hede_help"]:
         cfg = get_steel_preset("X52", mode=mode)
         run_h2_fatigue(

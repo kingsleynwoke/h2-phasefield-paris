@@ -21,25 +21,26 @@ def _model_to_domain(model, comm, rank: int = 0, gdim: int = 2):
 
 
 def build_sent_mesh(
-    W: float = 4.0,
-    H: float = 2.0,
-    a0: float = 0.20,
-    notch_half_h: float = 0.10,
-    lc_coarse: float = 0.18,
+    W: float = 20.0,
+    H: float = 10.0,
+    a0: float = 1.0,
+    notch_half_h: float = 0.50,
+    lc_coarse: float = 0.90,
     lc_fine: float = 0.0125,
-    band_half_y: float = 0.12,
+    band_half_y: float = 0.14,
     x_fine_min: float = None,
     x_fine_max: float = None,
 ):
     """
     Single-Edge V-Notched Tension (SENT) strip: x in [0, W], y in [-H/2, H/2],
     with a pure 7-point triangular V-notch (0, -notch_half_h) -> (a0, 0) -> (0, +notch_half_h)
+    (2:1 aspect ratio, a0/W = 0.05, matching real API 5L wall-thickness scale)
     and a graded fine refinement band along the crack plane y = 0.
     """
     if x_fine_min is None:
-        x_fine_min = max(0.0, a0 - 0.05)
+        x_fine_min = max(0.0, a0 - 0.15)
     if x_fine_max is None:
-        x_fine_max = W
+        x_fine_max = min(W, 0.65 * W)
 
     gmsh.initialize()
     gmsh.option.setNumber("General.Terminal", 0)

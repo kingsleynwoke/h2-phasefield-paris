@@ -121,7 +121,7 @@ def run_h2_fatigue(
     specimen: str = "SENT",      # "SENT" or "CT"
     p_H2_MPa: float = 5.5,
     freq_Hz: float = 1.0,
-    u_max: float = 0.0034,
+    u_max: float = 0.018,
     R_ratio: float = 0.5,
     n_cycles: int = 20,
     steps_per_cycle: int = 20,
@@ -214,7 +214,7 @@ def run_h2_fatigue(
             notch_h = 0.5 * a0
             on_vnotch = (
                 (x[0] >= -1e-4) & (x[0] <= a0 + 1e-4)
-                & np.isclose(np.abs(x[1]), notch_h * np.maximum(1.0 - x[0] / max(a0, 1e-9), 0.0), atol=2e-3)
+                & np.isclose(np.abs(x[1]), notch_h * np.maximum(1.0 - x[0] / max(a0, 1e-9), 0.0), atol=5e-3)
             )
             return on_left | on_vnotch
 

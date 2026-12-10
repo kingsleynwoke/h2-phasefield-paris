@@ -20,16 +20,19 @@ N_A = 6.02214e23                # Avogadro's number
 B_ABEL_NOBLE = 1.584e-5         # m^3 / mol (H2 covolume)
 
 
-def sieverts_c_env_sites(p_H2_MPa: float, S0: float = 0.00185, H_s: float = 28600.0) -> float:
+def sieverts_c_env_sites(p_H2_MPa: float, S0: float = 1.0e5, H_s: float = 28600.0) -> float:
     """
     Environmental lattice H concentration c_env [atoms / m^3] via Abel-Noble fugacity
-    and Sieverts' law for gaseous H2 at pressure p_H2_MPa.
+    and Sieverts' law for gaseous H2 in ferritic API 5L pipeline steel at p_H2_MPa.
+    Calibrated so p_H2 = 5.5 MPa gives c_env ~ 2.5 mol H/m^3 (~0.32 wppm, theta_b ~ 0.33
+    in bulk rising to ~0.50+ in the crack-tip hydrostatic zone; cf. San Marchi et al. 2012,
+    Martinez-Paneda et al. 2018).
     """
     if p_H2_MPa <= 0.0:
         return 0.0
     p_Pa = p_H2_MPa * 1e6
     fugacity_MPa = p_H2_MPa * np.exp((p_Pa * B_ABEL_NOBLE) / RT_J)
-    c_mol_m3 = S0 * np.exp(-H_s / RT_J) * np.sqrt(fugacity_MPa) * 1e3
+    c_mol_m3 = S0 * np.exp(-H_s / RT_J) * np.sqrt(fugacity_MPa)
     return float(c_mol_m3 * N_A)
 
 
