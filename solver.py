@@ -138,8 +138,8 @@ def run_h2_fatigue(
     resume: bool = True,         # Auto-load last saved step checkpoint & continue
     checkpoint_path: str = None,
     alpha_T_val: float = None,   # Optional Carrara fatigue threshold [N/mm^2] (default Gc0 / (12*ell))
-    max_stag_it: int = 40,       # Converged staggered equilibrium at high Delta K (avoids slope flattening)
-    diff_time_scale: float = 15.0,  # Damkohler cycle-jump similarity factor (da_FEM / r_p)^2
+    max_stag_it: int = 80,       # Full staggered convergence at peak load (prevents high-dK throttling)
+    diff_time_scale: float = 9.0,  # Process-zone Damkohler scale (ell_FPZ / ell)^2 = 3^2
 ):
     eps_2d, miehe_split, theta_b_lm, oriani_trap, f_fat = get_ufl_constitutive()
 
@@ -369,10 +369,7 @@ def run_h2_fatigue(
     exy_expr = fem.Expression(eps_u[0, 1], pts_dg)
     psi_e_expr = fem.Expression(psi_pos_expr, pts_dg)
     c_cell_expr = fem.Expression(c_norm, pts_dg)
-    # HELP slip-band localization amplifies plastic fracture dissipation when xi_help > 0
-    # (reduces identically to cfg.beta_p in Air or ep_hede where xi_help == 0)
-    beta_p_eff_ufl = cfg.beta_p * (1.0 + 4.0 * cfg.xi_help * theta_b)
-    alpha_expr = fem.Expression(((1.0 - d) ** 2 + 1e-6) * (psi_pos_expr + beta_p_eff_ufl * psi_p), pts_dg)
+    alpha_expr = fem.Expression(((1.0 - d) ** 2 + 1e-6) * (psi_pos_expr + cfg.beta_p * psi_p), pts_dg)
 
     tmp_exx, tmp_eyy, tmp_exy = (fem.Function(V_dg) for _ in range(3))
     tmp_psi_e, tmp_c, tmp_alpha = (fem.Function(V_dg) for _ in range(3))
@@ -398,7 +395,7 @@ def run_h2_fatigue(
     phys_sig = np.array([
         float(u_max), float(alpha_T_num), float(p_H2_MPa), float(freq_Hz),
         float(cfg.sigma_y0), float(cfg.Gc0), float(cfg.xi_help), float(cfg.beta_p),
-        float(cfg.dg_b), float(diff_time_scale), float(max_stag_it), 6.0
+        float(cfg.dg_b), float(diff_time_scale), float(max_stag_it), 7.0
     ], dtype=np.float64)
     a_stop = 0.52 * W if specimen.upper() == "CT" else 0.50 * W
 
@@ -496,7 +493,6 @@ def run_h2_fatigue(
             d_prev = d.x.array.copy()
             solve_mech()
 
-            beta_p_eff_cell = cfg.beta_p
             if cfg.mode != "elastic_hede":
                 tmp_exx.interpolate(exx_expr)
                 tmp_eyy.interpolate(eyy_expr)
@@ -518,10 +514,9 @@ def run_h2_fatigue(
                 ep_zz.x.array[:], ep_xy.x.array[:] = nz, nxy
                 eq_p.x.array[:] = neq
                 psi_p.x.array[:] = psi_p_old.x.array + d_wp
-                beta_p_eff_cell = cfg.beta_p * (1.0 + 4.0 * cfg.xi_help * theta_b_cell)
 
             tmp_psi_e.interpolate(psi_e_expr)
-            drive = tmp_psi_e.x.array + (beta_p_eff_cell * psi_p.x.array if cfg.mode != "elastic_hede" else 0.0)
+            drive = tmp_psi_e.x.array + (cfg.beta_p * psi_p.x.array if cfg.mode != "elastic_hede" else 0.0)
             H_field.x.array[:] = np.maximum(H_field.x.array, drive)
 
             if diff_prob is not None:

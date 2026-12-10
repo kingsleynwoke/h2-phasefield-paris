@@ -9,14 +9,39 @@ import pandas as pd
 from scipy.optimize import curve_fit
 
 
+def _astm_e647_dadN(N: np.ndarray, a: np.ndarray, half_win: int = 2) -> np.ndarray:
+    """
+    ASTM E647 Appendix X1 incremental polynomial crack growth rate da/dN:
+    fits a local quadratic a(N) over a (2*half_win + 1)-point window (default 5-point)
+    and evaluates its analytical derivative, eliminating discrete element-stepping jitter.
+    """
+    n_pts = len(N)
+    if n_pts < 4:
+        return np.gradient(a, N)
+    rates = np.empty(n_pts, dtype=float)
+    for i in range(n_pts):
+        lo = max(0, i - half_win)
+        hi = min(n_pts, i + half_win + 1)
+        if hi - lo < 3:
+            lo = max(0, min(lo, n_pts - 3))
+            hi = min(n_pts, lo + 3)
+        N_w = N[lo:hi] - N[i]
+        a_w = a[lo:hi]
+        deg = 2 if len(N_w) >= 3 else 1
+        coeffs = np.polyfit(N_w, a_w, deg)
+        # Derivative of c0*x^2 + c1*x + c2 at x = 0 is c1 (or c0 for deg=1)
+        rates[i] = float(coeffs[-2])
+    return rates
+
+
 def extract_paris_curve(csv_path: str, dK_pivot: float = 15.0, max_ct_a_mm: float = 13.2, max_ct_dK: float = 32.0):
     df = pd.read_csv(csv_path)
-    N = df["cycle"].values
-    a = df["a_mm"].values
-    dK = df["delta_K_MPa_sqrtm"].values
+    N = df["cycle"].values.astype(float)
+    a = df["a_mm"].values.astype(float)
+    dK = df["delta_K_MPa_sqrtm"].values.astype(float)
     Pi_med = float(np.median(df["Pi"].values))
 
-    da_dN = np.gradient(a, N)
+    da_dN = _astm_e647_dadN(N, a, half_win=2)
     valid = (da_dN > 1e-9) & (dK > 0)
 
     # Enforce ASTM E647 small-scale yielding & fine-mesh validity on 1-inch C(T) (a0 ~ 6.35 mm)
@@ -25,9 +50,9 @@ def extract_paris_curve(csv_path: str, dK_pivot: float = 15.0, max_ct_a_mm: floa
         if np.sum(ssy_ok) >= 4:
             valid = ssy_ok
 
-    # Exclude notch incubation and initial break-in pop-in so steady-state Paris law is extracted
+    # Exclude notch incubation and post-notch settling transient (a - a0 < 0.25 mm)
     da_from_start = a - a[0]
-    active_strict = valid & (da_from_start >= 0.20)
+    active_strict = valid & (da_from_start >= 0.25)
     active_loose = valid & (da_from_start >= 0.04) & (
         da_dN >= 0.05 * float(np.max(da_dN[valid])) if np.any(valid) else False
     )
@@ -82,7 +107,7 @@ def fit_modified_paris_law(sweep_results: list, C_air: float, m_air: float, dK_p
     log_Cpivs = np.array([np.log10(r["C"] * (dK_pivot ** r["m"])) for r in sweep_results], dtype=float)
 
     dC_guess = float(np.clip(np.max(log_Cpivs) - log_Cpiv_air, 0.05, 4.5))
-    dm_guess = float(np.clip(ms[int(np.argmax(Pis))] - m_air, -1.5, 3.5))
+    dm_guess = float(np.clip(ms[int(np.argmax(Pis))] - m_air, -3.0, 3.5))
     Pi_guess = float(np.clip(np.median(Pis), 1e-4, 1e4))
 
     popt_C, _ = curve_fit(
@@ -96,7 +121,7 @@ def fit_modified_paris_law(sweep_results: list, C_air: float, m_air: float, dK_p
         lambda Pi, dm, Pic, k: sigmoid_paris(Pi, m_air, dm, Pic, k),
         Pis, ms,
         p0=[dm_guess, Pi_guess, 1.0],
-        bounds=([-2.0, 1e-5, 0.15], [4.0, 1e5, 5.0]),
+        bounds=([-3.5, 1e-5, 0.15], [4.0, 1e5, 5.0]),
         maxfev=10000,
     )
     pred_C = sigmoid_paris(Pis, log_Cpiv_air, *popt_C)
