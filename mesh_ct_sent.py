@@ -21,38 +21,55 @@ def _model_to_domain(model, comm, rank: int = 0, gdim: int = 2):
 
 
 def build_sent_mesh(
-    W: float = 25.0,
-    H: float = 25.0,
-    a0: float = 5.0,
-    notch_half_h: float = 0.15,
-    lc_coarse: float = 1.2,
+    W: float = 4.0,
+    H: float = 2.0,
+    a0: float = 0.20,
+    notch_half_h: float = 0.10,
+    lc_coarse: float = 0.18,
     lc_fine: float = 0.0125,
-    band_half_y: float = 0.3,
+    band_half_y: float = 0.12,
     x_fine_min: float = None,
     x_fine_max: float = None,
 ):
-    """Single-Edge Notched Tension (SENT) plate: x in [0, W], y in [-H/2, H/2]."""
+    """
+    Single-Edge V-Notched Tension (SENT) strip: x in [0, W], y in [-H/2, H/2],
+    with a pure 7-point triangular V-notch (0, -notch_half_h) -> (a0, 0) -> (0, +notch_half_h)
+    and a graded fine refinement band along the crack plane y = 0.
+    """
     if x_fine_min is None:
-        x_fine_min = max(0.0, a0 - 0.5)
+        x_fine_min = max(0.0, a0 - 0.05)
     if x_fine_max is None:
-        x_fine_max = min(W, a0 + 8.0)
+        x_fine_max = W
 
     gmsh.initialize()
     gmsh.option.setNumber("General.Terminal", 0)
     gmsh.model.add("SENT")
 
-    v_len = min(2.0 * notch_half_h, 0.5 * a0)
-    pts = [
-        gmsh.model.geo.addPoint(0.0, -notch_half_h, 0.0, lc_coarse * 0.25),
-        gmsh.model.geo.addPoint(0.0, -H / 2, 0.0, lc_coarse),
-        gmsh.model.geo.addPoint(W, -H / 2, 0.0, lc_coarse),
-        gmsh.model.geo.addPoint(W, H / 2, 0.0, lc_coarse),
-        gmsh.model.geo.addPoint(0.0, H / 2, 0.0, lc_coarse),
-        gmsh.model.geo.addPoint(0.0, notch_half_h, 0.0, lc_coarse * 0.25),
-        gmsh.model.geo.addPoint(a0 - v_len, notch_half_h, 0.0, max(lc_fine * 2.0, 0.025)),
-        gmsh.model.geo.addPoint(a0, 0.0, 0.0, lc_fine),
-        gmsh.model.geo.addPoint(a0 - v_len, -notch_half_h, 0.0, max(lc_fine * 2.0, 0.025)),
-    ]
+    v_len = 2.0 * notch_half_h
+    if v_len >= a0 - 1e-9:
+        # Pure 7-point V-notch right on the left edge x = 0 (matches reference mesh)
+        pts = [
+            gmsh.model.geo.addPoint(0.0, -notch_half_h, 0.0, lc_coarse * 0.45),
+            gmsh.model.geo.addPoint(0.0, -H / 2, 0.0, lc_coarse),
+            gmsh.model.geo.addPoint(W, -H / 2, 0.0, lc_coarse),
+            gmsh.model.geo.addPoint(W, H / 2, 0.0, lc_coarse),
+            gmsh.model.geo.addPoint(0.0, H / 2, 0.0, lc_coarse),
+            gmsh.model.geo.addPoint(0.0, notch_half_h, 0.0, lc_coarse * 0.45),
+            gmsh.model.geo.addPoint(a0, 0.0, 0.0, lc_fine),
+        ]
+    else:
+        # Deeper pre-crack: parallel starter slot + 2:1 V-notch tip
+        pts = [
+            gmsh.model.geo.addPoint(0.0, -notch_half_h, 0.0, lc_coarse * 0.35),
+            gmsh.model.geo.addPoint(0.0, -H / 2, 0.0, lc_coarse),
+            gmsh.model.geo.addPoint(W, -H / 2, 0.0, lc_coarse),
+            gmsh.model.geo.addPoint(W, H / 2, 0.0, lc_coarse),
+            gmsh.model.geo.addPoint(0.0, H / 2, 0.0, lc_coarse),
+            gmsh.model.geo.addPoint(0.0, notch_half_h, 0.0, lc_coarse * 0.35),
+            gmsh.model.geo.addPoint(a0 - v_len, notch_half_h, 0.0, max(lc_fine * 2.0, 0.025)),
+            gmsh.model.geo.addPoint(a0, 0.0, 0.0, lc_fine),
+            gmsh.model.geo.addPoint(a0 - v_len, -notch_half_h, 0.0, max(lc_fine * 2.0, 0.025)),
+        ]
     lines = [gmsh.model.geo.addLine(pts[i], pts[(i + 1) % len(pts)]) for i in range(len(pts))]
     loop = gmsh.model.geo.addCurveLoop(lines)
     surf = gmsh.model.geo.addPlaneSurface([loop])
@@ -64,7 +81,7 @@ def build_sent_mesh(
     gmsh.model.mesh.field.setNumber(f_box, "XMax", x_fine_max)
     gmsh.model.mesh.field.setNumber(f_box, "YMin", -band_half_y)
     gmsh.model.mesh.field.setNumber(f_box, "YMax", band_half_y)
-    gmsh.model.mesh.field.setNumber(f_box, "Thickness", 2.0)
+    gmsh.model.mesh.field.setNumber(f_box, "Thickness", min(0.45 * H, 2.0))
     gmsh.model.mesh.field.setAsBackgroundMesh(f_box)
 
     gmsh.model.geo.synchronize()

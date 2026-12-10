@@ -24,7 +24,7 @@ from mesh_ct_sent import build_sent_mesh, build_ct_mesh
 from solver import run_h2_fatigue
 
 
-def _show_images(*png_paths, width: int = 900):
+def _show_images(*png_paths, width: int = 1350):
     """Display generated PNGs inline when running inside Jupyter/Colab."""
     try:
         from IPython.display import Image, display
@@ -35,20 +35,35 @@ def _show_images(*png_paths, width: int = 900):
         pass
 
 
+def _sanitize_sent_load(u_max: float, alpha_T_val: float):
+    """Auto-scale legacy 25 mm SENT loads (e.g., u_max=0.04) to the [0, 4] x [-1, 1] mm strip."""
+    if u_max >= 0.015:
+        u_scaled = round(u_max * (2.125 / 25.0), 5)
+        a_scaled = 0.45 if alpha_T_val >= 0.9 else alpha_T_val
+        print(
+            f"Note: Scaled legacy 25 mm load (u_max={u_max}, alpha_T={alpha_T_val}) "
+            f"-> (u_max={u_scaled} mm, alpha_T={a_scaled}) for [0, 4] x [-1, 1] mm SENT strip.",
+            flush=True,
+        )
+        return u_scaled, a_scaled
+    return u_max, alpha_T_val
+
+
 def run_calibration(
     out_dir: str = "outputs",
     freq_Hz: float = 0.01,
-    u_max: float = 0.04,
-    alpha_T_val: float = 1.0,
+    u_max: float = 0.0034,
+    alpha_T_val: float = 0.45,
     n_cycles: int = 15,
     xlim=None,
-    ylim=(-1.0, 1.0),
+    ylim=None,
     resume: bool = True,
 ):
-    """15-cycle SENT calibration at f=0.01 Hz to verify visible crack growth & H2 enrichment."""
+    """15-cycle SENT calibration at f=0.01 Hz on the [0, 4] x [-1, 1] V-notch strip."""
+    u_max, alpha_T_val = _sanitize_sent_load(u_max, alpha_T_val)
     os.makedirs(out_dir, exist_ok=True)
     cfg = get_steel_preset("X52", mode="ep_hede_help")
-    domain = build_sent_mesh(lc_fine=cfg.ell / 2.0, band_half_y=0.45, x_fine_max=11.0)
+    domain = build_sent_mesh(lc_fine=cfg.ell / 2.0, band_half_y=0.14)
     tag = f"calib_X52_5.5MPa_{freq_Hz}Hz"
     csv_path = os.path.join(out_dir, f"{tag}.csv")
     xdmf_path = os.path.join(out_dir, f"{tag}.xdmf")
@@ -62,17 +77,15 @@ def run_calibration(
     df = pd.read_csv(csv_path)
     print(df.to_string(index=False))
 
-    a_max = float(df["a_mm"].max()) if len(df) else 6.0
-    eff_xlim = xlim if xlim is not None else (4.5, max(7.0, a_max + 1.2))
-
     fig_evol = os.path.join(out_dir, "figures", f"{tag}_evolution")
-    plot_figures.plot_fig2_temporal_evolution(xdmf_path, xlim=eff_xlim, ylim=ylim, out_prefix=fig_evol)
-    _show_images(f"{fig_evol}.png", width=1100)
+    plot_figures.plot_fig2_temporal_evolution(xdmf_path, xlim=xlim, ylim=ylim, out_prefix=fig_evol)
+    _show_images(f"{fig_evol}.png", width=1400)
     return df
 
 
-def run_fig1_verification(out_dir: str = "outputs", resume: bool = True, u_max: float = 0.04, alpha_T_val: float = 2.0):
+def run_fig1_verification(out_dir: str = "outputs", resume: bool = True, u_max: float = 0.0034, alpha_T_val: float = 0.45):
     """Study 1 (Fig. 1): Mesh convergence (h/ell = 1/2, 1/4, 1/6) on SENT + 600 DPI figure."""
+    u_max, alpha_T_val = _sanitize_sent_load(u_max, alpha_T_val)
     os.makedirs(out_dir, exist_ok=True)
     for ratio in [2.0, 4.0, 6.0]:
         cfg = get_steel_preset("X52", mode="elastic_hede")
@@ -94,9 +107,11 @@ def run_fig1_verification(out_dir: str = "outputs", resume: bool = True, u_max: 
     plot_figures.plot_fig1_convergence(
         mesh_csvs,
         mesh_xdmf=os.path.join(out_dir, "fig1_mesh_ell_over_4.xdmf"),
+        tip_xy=(0.20, 0.0),
+        tip_half_win=0.25,
         out_prefix=fig_prefix,
     )
-    _show_images(f"{fig_prefix}.png")
+    _show_images(f"{fig_prefix}.png", width=1300)
 
 
 def run_fig3_nist_validation(
@@ -151,12 +166,13 @@ def run_fig3_nist_validation(
 def run_fig4_pi_sweep(
     out_dir: str = "outputs",
     resume: bool = True,
-    u_max: float = 0.04,
-    alpha_T_val: float = 2.0,
-    xlim=(4.0, 10.0),
-    ylim=(-1.5, 1.5),
+    u_max: float = 0.0034,
+    alpha_T_val: float = 0.45,
+    xlim=None,
+    ylim=None,
 ):
     """Study 3 (Figs. 2, 4 & 6): Frequency sweep spanning Pi in [1e-3, 1e3] + 600 DPI figures."""
+    u_max, alpha_T_val = _sanitize_sent_load(u_max, alpha_T_val)
     os.makedirs(out_dir, exist_ok=True)
     domain = build_sent_mesh(lc_fine=0.05 / 4.0)
     cfg_air = get_steel_preset("X52", mode="ep_hede_help")
@@ -197,18 +213,19 @@ def run_fig4_pi_sweep(
     plot_figures.plot_fig4_regime_map(sweep_csvs, air_csv, dK_eval=15.0, sweep_labels=sweep_labels, out_prefix=fig4_p)
     fit = plot_figures.plot_fig6_modified_paris(sweep_csvs, air_csv, out_prefix=fig6_p)
     print("Modified Paris fit:", json.dumps(fit, indent=2))
-    _show_images(f"{fig2_p}.png", f"{fig4_p}.png", f"{fig6_p}.png", width=1050)
+    _show_images(f"{fig2_p}.png", f"{fig4_p}.png", f"{fig6_p}.png", width=1400)
     return fit
 
 
 def run_fig5_hede_help_ablation(
     out_dir: str = "outputs",
     resume: bool = True,
-    u_max: float = 0.04,
-    alpha_T_val: float = 2.0,
+    u_max: float = 0.0034,
+    alpha_T_val: float = 0.45,
     dK_list=(10.0, 15.0, 20.0, 25.0),
 ):
     """Study 4 (Fig. 5): Quantitative HEDE vs. HELP mechanism ablation + 600 DPI figure."""
+    u_max, alpha_T_val = _sanitize_sent_load(u_max, alpha_T_val)
     os.makedirs(out_dir, exist_ok=True)
     domain = build_sent_mesh(lc_fine=0.05 / 4.0)
     for mode in ["elastic_hede", "ep_hede", "ep_hede_help"]:

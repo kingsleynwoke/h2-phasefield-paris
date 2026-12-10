@@ -89,11 +89,11 @@ def _save_fig(fig, out_prefix: str):
     plt.close(fig)
 
 
-def _panel_label(ax, label: str, x: float = 0.02, y: float = 0.96, color: str = "black"):
+def _panel_label(ax, label: str, x: float = 0.02, y: float = 0.96, color: str = "black", fontsize: float = 12.0):
     ax.text(
         x, y, label, transform=ax.transAxes,
-        fontsize=11.5, fontweight="bold", va="top", ha="left", color=color,
-        bbox=dict(facecolor="white", edgecolor="none", alpha=0.78, pad=1.6),
+        fontsize=fontsize, fontweight="bold", va="top", ha="left", color=color,
+        bbox=dict(facecolor="white", edgecolor="none", alpha=0.78, pad=1.8),
     )
 
 
@@ -178,8 +178,8 @@ def load_xdmf_fields(xdmf_path: str):
 def plot_fig1_convergence(
     mesh_csvs: dict,
     mesh_xdmf: str = None,
-    tip_xy: tuple = (5.0, 0.0),
-    tip_half_win: float = 0.6,
+    tip_xy: tuple = (0.20, 0.0),
+    tip_half_win: float = 0.25,
     out_prefix: str = "figures/fig1_convergence",
 ):
     """
@@ -191,18 +191,19 @@ def plot_fig1_convergence(
     apply_pub_style()
     if mesh_xdmf and os.path.exists(mesh_xdmf):
         coords, tris, _ = load_xdmf_fields(mesh_xdmf)
-        fig, (ax_m, ax_c) = plt.subplots(1, 2, figsize=(15.0, 5.8), gridspec_kw={"width_ratios": [1.15, 1.0]})
+        fig, (ax_m, ax_c) = plt.subplots(1, 2, figsize=(16.5, 6.2), gridspec_kw={"width_ratios": [1.25, 1.0]})
 
         triang = mtri.Triangulation(coords[:, 0], coords[:, 1], tris)
-        ax_m.triplot(triang, linewidth=0.28, color="#2B2B2B", alpha=0.85)
+        ax_m.triplot(triang, linewidth=0.35, color="#555555", alpha=0.90)
         ax_m.set_aspect("equal")
+        ax_m.margins(0.05)
         ax_m.grid(False)
-        ax_m.set_xlabel(r"$x$ [mm]", fontsize=12.5)
-        ax_m.set_ylabel(r"$y$ [mm]", fontsize=12.5)
-        ax_m.set_title(rf"Graded FE mesh ({len(tris):,} cells, {len(coords):,} nodes)", fontsize=12.5)
+        ax_m.set_xlabel(r"$x$ [mm]", fontsize=13.0)
+        ax_m.set_ylabel(r"$y$ [mm]", fontsize=13.0)
+        ax_m.set_title(rf"Graded FE mesh ({len(tris):,} cells, {len(coords):,} nodes)", fontsize=13.0)
         _enable_minor_ticks(ax_m)
         ax_m.tick_params(axis="both", labelsize=12)
-        _panel_label(ax_m, "(a)")
+        _panel_label(ax_m, "(a)", x=0.04, y=0.95)
 
         # Zoomed crack-tip inset
         axins = inset_axes(ax_m, width="42%", height="42%", loc="upper right", borderpad=0.8)
@@ -342,18 +343,33 @@ def _format_cbar_ticks(vmin: float, vmax: float, gamma: float = 1.0, n_ticks: in
     return ticks, labels
 
 
-def _layout_contour_grid(n_rows: int, n_cols: int, xlim, ylim, fig_w: float = 16.0):
+def _padded_limits(coords, xlim, ylim, pad_x_frac: float = 0.05, pad_y_frac: float = 0.06):
     """
-    Compute exact figure height and margins from the data aspect ratio so
-    equal-aspect subplots have tight, uniform spacing and one shared top colorbar per column.
+    Return plotting limits. When xlim/ylim are None (full uncropped specimen),
+    add clean white border padding around all 4 outer mesh edges so the mesh
+    silhouette and V-notch opening sit cleanly inside the axis frame ticks.
+    """
+    x0, x1 = float(coords[:, 0].min()), float(coords[:, 0].max())
+    y0, y1 = float(coords[:, 1].min()), float(coords[:, 1].max())
+    dx = max(x1 - x0, 1e-9)
+    dy = max(y1 - y0, 1e-9)
+    eff_xlim = xlim if xlim is not None else (x0 - pad_x_frac * dx, x1 + pad_x_frac * dx)
+    eff_ylim = ylim if ylim is not None else (y0 - pad_y_frac * dy, y1 + pad_y_frac * dy)
+    return eff_xlim, eff_ylim
+
+
+def _layout_contour_grid(n_rows: int, n_cols: int, xlim, ylim, fig_w: float = 22.0):
+    """
+    Compute generous, publication-grade figure height and margins from the data aspect ratio
+    so equal-aspect subplots are wide, tall, cleanly spaced, and carry one shared top colorbar.
     """
     aspect = (ylim[1] - ylim[0]) / max(xlim[1] - xlim[0], 1e-9)
-    left_in = 1.15
-    right_in = 0.25
-    wspace_in = 0.38
-    hspace_in = 0.26
-    top_in = 1.15
-    bot_in = 0.72
+    left_in = 1.45
+    right_in = 0.35
+    wspace_in = 0.55
+    hspace_in = 0.42
+    top_in = 1.35
+    bot_in = 0.85
 
     col_w_in = (fig_w - left_in - right_in - (n_cols - 1) * wspace_in) / n_cols
     row_h_in = col_w_in * aspect
@@ -367,8 +383,8 @@ def _layout_contour_grid(n_rows: int, n_cols: int, xlim, ylim, fig_w: float = 16
         wspace=wspace_in / col_w_in,
         hspace=hspace_in / row_h_in,
     )
-    cbar_h = 0.20 / fig_h
-    cbar_gap = 0.14 / fig_h
+    cbar_h = 0.24 / fig_h
+    cbar_gap = 0.18 / fig_h
     return fig_w, fig_h, margins, cbar_h, cbar_gap
 
 
@@ -381,7 +397,7 @@ def _add_top_colorbars(fig, axes, field_names, mappables, col_limits, cbar_h, cb
         vmin, vmax = col_limits[fname]
         gamma = meta.get("gamma", 1.0)
         pos = axes[0, c].get_position()
-        pad = 0.04 * pos.width
+        pad = 0.03 * pos.width
         cax = fig.add_axes([pos.x0 + pad, pos.y1 + cbar_gap, pos.width - 2.0 * pad, cbar_h])
         cb = fig.colorbar(mappables[c], cax=cax, orientation="horizontal")
         cb.ax.grid(False)
@@ -390,13 +406,13 @@ def _add_top_colorbars(fig, axes, field_names, mappables, col_limits, cbar_h, cb
         cb.set_ticklabels(labels)
         cb.ax.xaxis.set_ticks_position("top")
         cb.ax.xaxis.set_label_position("top")
-        cb.set_label(meta["title"], fontsize=11.5, labelpad=6)
-        cb.ax.tick_params(labelsize=10.0, length=3.5, width=1.0, pad=2.5, direction="in")
+        cb.set_label(meta["title"], fontsize=14.0, labelpad=8)
+        cb.ax.tick_params(labelsize=12.0, length=4.5, width=1.1, pad=3.5, direction="in")
         tick_lbls = cb.ax.get_xticklabels()
         if len(tick_lbls) >= 2:
             tick_lbls[0].set_ha("left")
             tick_lbls[-1].set_ha("right")
-        cb.outline.set_linewidth(0.9)
+        cb.outline.set_linewidth(1.0)
 
 
 def _render_gouraud_cell(ax, triang, arr, cmap: str, vmin: float, vmax: float, gamma: float, xlim, ylim):
@@ -408,7 +424,7 @@ def _render_gouraud_cell(ax, triang, arr, cmap: str, vmin: float, vmax: float, g
     ax.set_ylim(*ylim)
     ax.grid(False)
     _enable_minor_ticks(ax)
-    ax.tick_params(axis="both", which="major", labelsize=11.5)
+    ax.tick_params(axis="both", which="major", labelsize=12.5)
     return im
 
 
@@ -423,8 +439,7 @@ def plot_fig2_four_fields_2x2(
     """Spacious 2x2 figure displaying all 4 coupled fields at a single snapshot with top colorbars."""
     apply_pub_style()
     coords, tris, fdict = load_xdmf_fields(xdmf_path)
-    eff_xlim = xlim if xlim is not None else (float(coords[:, 0].min()), float(coords[:, 0].max()))
-    eff_ylim = ylim if ylim is not None else (float(coords[:, 1].min()), float(coords[:, 1].max()))
+    eff_xlim, eff_ylim = _padded_limits(coords, xlim, ylim)
     mask = _crop_mask(coords, eff_xlim, eff_ylim)
 
     d_arr = fdict["d_phase_field"][time_index][1] if "d_phase_field" in fdict else None
@@ -439,10 +454,10 @@ def plot_fig2_four_fields_2x2(
     triang = mtri.Triangulation(coords[:, 0], coords[:, 1], tris)
 
     aspect = (eff_ylim[1] - eff_ylim[0]) / max(eff_xlim[1] - eff_xlim[0], 1e-9)
-    fig_w = 14.0
-    fig_h = max(2.0 * 5.8 * aspect + 2.4, 6.5)
+    fig_w = 18.0
+    fig_h = max(2.0 * 7.6 * aspect + 2.8, 9.0)
 
-    fig, axes = plt.subplots(2, 2, figsize=(fig_w, fig_h), gridspec_kw={"hspace": 0.52, "wspace": 0.18})
+    fig, axes = plt.subplots(2, 2, figsize=(fig_w, fig_h), gridspec_kw={"hspace": 0.48, "wspace": 0.16})
     for idx, fname in enumerate(field_names[:4]):
         r, c = divmod(idx, 2)
         ax = axes[r, c]
@@ -451,16 +466,16 @@ def plot_fig2_four_fields_2x2(
         gamma = meta.get("gamma", 1.0)
         _, arr = fdict[fname][time_index]
         im = _render_gouraud_cell(ax, triang, arr, meta["cmap"], vmin, vmax, gamma, eff_xlim, eff_ylim)
-        _panel_label(ax, f"({chr(ord('a') + idx)})", x=0.03, y=0.93)
+        _panel_label(ax, f"({chr(ord('a') + idx)})", x=0.06, y=0.92, fontsize=13.0)
         if c == 0:
-            ax.set_ylabel(r"$y$ [mm]", fontsize=12.0)
+            ax.set_ylabel(r"$y$ [mm]", fontsize=13.5)
         else:
             ax.tick_params(axis="y", which="both", labelleft=False)
         if r == 1:
-            ax.set_xlabel(r"$x$ [mm]", fontsize=12.0)
+            ax.set_xlabel(r"$x$ [mm]", fontsize=13.5)
 
         divider = make_axes_locatable(ax)
-        cax = divider.append_axes("top", size="8.0%", pad=0.12)
+        cax = divider.append_axes("top", size="8.0%", pad=0.14)
         cb = plt.colorbar(im, cax=cax, orientation="horizontal")
         cb.ax.grid(False)
         ticks, labels = _format_cbar_ticks(vmin, vmax, gamma=gamma, n_ticks=5)
@@ -468,9 +483,9 @@ def plot_fig2_four_fields_2x2(
         cb.set_ticklabels(labels)
         cb.ax.xaxis.set_ticks_position("top")
         cb.ax.xaxis.set_label_position("top")
-        cb.set_label(meta["title"], fontsize=11.5, labelpad=6)
-        cb.ax.tick_params(labelsize=10.0, length=3.5, direction="in")
-        cb.outline.set_linewidth(0.9)
+        cb.set_label(meta["title"], fontsize=13.5, labelpad=7)
+        cb.ax.tick_params(labelsize=11.5, length=4.0, direction="in")
+        cb.outline.set_linewidth(1.0)
 
     _save_fig(fig, out_prefix)
 
@@ -496,8 +511,7 @@ def plot_fig2_multifield_contours(
     n_rows = len(loaded)
     n_cols = len(field_names)
     coords0 = loaded[0][1]
-    eff_xlim = xlim if xlim is not None else (float(coords0[:, 0].min()), float(coords0[:, 0].max()))
-    eff_ylim = ylim if ylim is not None else (float(coords0[:, 1].min()), float(coords0[:, 1].max()))
+    eff_xlim, eff_ylim = _padded_limits(coords0, xlim, ylim)
 
     cropped_arrays = {fname: [] for fname in field_names}
     intact_ep = []
@@ -528,13 +542,13 @@ def plot_fig2_multifield_contours(
                 mappables[c] = _render_gouraud_cell(
                     ax, triang, fdict[fname][time_index][1], meta["cmap"], vmin, vmax, gamma, eff_xlim, eff_ylim
                 )
-            _panel_label(ax, f"({chr(ord('a') + panel_idx)})", x=0.03, y=0.93)
+            _panel_label(ax, f"({chr(ord('a') + panel_idx)})", x=0.06, y=0.92, fontsize=13.0)
             panel_idx += 1
 
             if c == 0:
-                ax.set_ylabel(f"{row_label}\n" + r"$y$ [mm]", fontsize=11.0)
+                ax.set_ylabel(f"{row_label}\n" + r"$y$ [mm]", fontsize=13.0)
             if r == n_rows - 1:
-                ax.set_xlabel(r"$x$ [mm]", fontsize=12.0)
+                ax.set_xlabel(r"$x$ [mm]", fontsize=13.5)
 
     fig.subplots_adjust(**margins)
     _add_top_colorbars(fig, axes, field_names, mappables, col_limits, cbar_h, cbar_gap)
@@ -565,8 +579,7 @@ def plot_fig2_temporal_evolution(
 
     n_rows = len(time_indices)
     n_cols = len(field_names)
-    eff_xlim = xlim if xlim is not None else (float(coords[:, 0].min()), float(coords[:, 0].max()))
-    eff_ylim = ylim if ylim is not None else (float(coords[:, 1].min()), float(coords[:, 1].max()))
+    eff_xlim, eff_ylim = _padded_limits(coords, xlim, ylim)
     mask = _crop_mask(coords, eff_xlim, eff_ylim)
 
     cropped_arrays = {
@@ -598,14 +611,14 @@ def plot_fig2_temporal_evolution(
             mappables[c] = _render_gouraud_cell(
                 ax, triang, fdict[fname][tidx][1], meta["cmap"], vmin, vmax, gamma, eff_xlim, eff_ylim
             )
-            _panel_label(ax, f"({chr(ord('a') + panel_idx)})", x=0.03, y=0.93)
+            _panel_label(ax, f"({chr(ord('a') + panel_idx)})", x=0.06, y=0.92, fontsize=13.0)
             panel_idx += 1
 
             if c == 0:
                 ylbl = rf"$t = {t_val:.0f}\ \mathrm{{s}}$" + "\n" + r"$y$ [mm]" if t_val >= 10 else rf"$t = {t_val:.2f}\ \mathrm{{s}}$" + "\n" + r"$y$ [mm]"
-                ax.set_ylabel(ylbl, fontsize=11.5)
+                ax.set_ylabel(ylbl, fontsize=13.0)
             if r == n_rows - 1:
-                ax.set_xlabel(r"$x$ [mm]", fontsize=12.0)
+                ax.set_xlabel(r"$x$ [mm]", fontsize=13.5)
 
     fig.subplots_adjust(**margins)
     _add_top_colorbars(fig, axes, field_names, mappables, col_limits, cbar_h, cbar_gap)

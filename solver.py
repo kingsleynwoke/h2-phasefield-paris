@@ -121,13 +121,13 @@ def run_h2_fatigue(
     specimen: str = "SENT",      # "SENT" or "CT"
     p_H2_MPa: float = 5.5,
     freq_Hz: float = 1.0,
-    u_max: float = 0.02,
+    u_max: float = 0.0034,
     R_ratio: float = 0.5,
     n_cycles: int = 20,
     steps_per_cycle: int = 20,
-    W: float = 25.0,
-    H: float = 25.0,
-    a0: float = 5.0,
+    W: float = None,
+    H: float = None,
+    a0: float = None,
     csv_out: str = "run_log.csv",
     xdmf_out: str = None,        # e.g. "outputs/fig2_X52.xdmf" (auto-creates paired .h5)
     save_every_cycles: int = 1,
@@ -189,12 +189,34 @@ def run_h2_fatigue(
     H_field = fem.Function(V_dg, name="H_history")
     alpha_bar, alpha_old = fem.Function(V_dg, name="alpha_bar"), fem.Function(V_dg)
 
+    # Auto-detect geometry dimensions from mesh when not explicitly supplied
+    g_coords = domain.geometry.x
+    x_min_g = float(domain.comm.allreduce(float(np.min(g_coords[:, 0])), op=MPI.MIN))
+    x_max_g = float(domain.comm.allreduce(float(np.max(g_coords[:, 0])), op=MPI.MAX))
+    y_min_g = float(domain.comm.allreduce(float(np.min(g_coords[:, 1])), op=MPI.MIN))
+    y_max_g = float(domain.comm.allreduce(float(np.max(g_coords[:, 1])), op=MPI.MAX))
+    if specimen.upper() == "SENT":
+        W = float(W) if W is not None else (x_max_g - x_min_g)
+        H = float(H) if H is not None else (y_max_g - y_min_g)
+        a0 = float(a0) if a0 is not None else 0.05 * W
+    else:
+        W = float(W) if W is not None else 25.4
+        H = float(H) if H is not None else 1.2 * W
+        a0 = float(a0) if a0 is not None else 0.25 * W
+
     # Boundary conditions & exact top-boundary u_y DOFs for reaction force P/B
     if specimen.upper() == "SENT":
         def bot_edge(x): return np.isclose(x[1], -H / 2, atol=1e-4)
         def top_edge(x): return np.isclose(x[1], H / 2, atol=1e-4)
         def pin_pt(x): return np.isclose(x[1], -H / 2, atol=1e-4) & np.isclose(x[0], 0.0, atol=1e-4)
-        def exposed(x): return np.isclose(x[0], 0.0, atol=1e-4)
+        def exposed(x):
+            on_left = np.isclose(x[0], 0.0, atol=1e-4)
+            notch_h = 0.5 * a0
+            on_vnotch = (
+                (x[0] >= -1e-4) & (x[0] <= a0 + 1e-4)
+                & np.isclose(np.abs(x[1]), notch_h * np.maximum(1.0 - x[0] / max(a0, 1e-9), 0.0), atol=2e-3)
+            )
+            return on_left | on_vnotch
 
         bot_uy_dofs = fem.locate_dofs_geometrical((V_u.sub(1), V_u.sub(1).collapse()[0]), bot_edge)[0]
         pin_ux_dofs = fem.locate_dofs_geometrical((V_u.sub(0), V_u.sub(0).collapse()[0]), pin_pt)[0]
@@ -466,9 +488,10 @@ def run_h2_fatigue(
         P_min_cyc = min(P_min_cyc, P_cur)
         P_max_cyc = max(P_max_cyc, P_cur)
 
-        # Commit fatigue history on loading increments only
+        # Commit fatigue history on loading increments above the endurance threshold alpha_T
         tmp_alpha.interpolate(alpha_expr)
-        alpha_bar.x.array[:] += np.maximum(tmp_alpha.x.array - alpha_old.x.array, 0.0)
+        d_alpha = np.maximum(tmp_alpha.x.array - alpha_old.x.array, 0.0)
+        alpha_bar.x.array[:] += np.where(tmp_alpha.x.array > alpha_T_num, d_alpha, 0.0)
         alpha_old.x.array[:] = tmp_alpha.x.array
 
         # Commit step state
