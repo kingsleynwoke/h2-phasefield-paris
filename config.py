@@ -60,17 +60,17 @@ def get_steel_preset(grade: str = "X52", mode: str = "ep_hede_help") -> SteelCon
     presets = {
         "X52": SteelConfig(
             name="API 5L X52", E=207e3, nu=0.3, sigma_y0=380.0, n_hard=0.14,
-            Gc0=30.0, ell=0.05, D_L=1.0e-3, chi_hede=0.89, dg_b=47.0e3,
+            Gc0=30.0, ell=0.05, D_L=1.27e-2, chi_hede=0.89, dg_b=51.5e3,
             W_B_trap=48.0e3, xi_help=0.15, beta_p=0.15, mode=mode
         ),
         "X65": SteelConfig(
             name="API 5L X65", E=208e3, nu=0.3, sigma_y0=450.0, n_hard=0.12,
-            Gc0=28.0, ell=0.05, D_L=7.5e-4, chi_hede=0.89, dg_b=47.0e3,
+            Gc0=28.0, ell=0.05, D_L=9.5e-3, chi_hede=0.89, dg_b=51.5e3,
             W_B_trap=49.0e3, xi_help=0.16, beta_p=0.15, mode=mode
         ),
         "X70": SteelConfig(
             name="API 5L X70", E=210e3, nu=0.3, sigma_y0=510.0, n_hard=0.10,
-            Gc0=25.0, ell=0.05, D_L=5.0e-4, chi_hede=0.89, dg_b=47.0e3,
+            Gc0=25.0, ell=0.05, D_L=6.4e-3, chi_hede=0.89, dg_b=51.5e3,
             W_B_trap=50.0e3, xi_help=0.18, beta_p=0.15, mode=mode
         ),
     }

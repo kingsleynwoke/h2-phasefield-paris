@@ -202,7 +202,7 @@ def run_fig4_pi_sweep(
         save_every_cycles=3,
         resume=resume, alpha_T_val=alpha_T_val,
     )
-    freqs = [10.0, 1.0, 0.3, 0.1, 0.03, 0.01, 0.001]
+    freqs = [100.0, 30.0, 10.0, 3.0, 1.0, 0.1, 0.01]
     for freq in freqs:
         cfg = get_steel_preset("X52", mode="ep_hede_help")
         run_h2_fatigue(
@@ -219,9 +219,9 @@ def run_fig4_pi_sweep(
     sweep_labels = [rf"$f = {f:g}$ Hz" for f in freqs]
 
     regime_xdmfs = {
-        r"Diffusion-starved ($\Pi \ll 1$)": os.path.join(out_dir, "fig2_fields_f10.0Hz.xdmf"),
-        r"Transition ($\Pi \sim 1$)":       os.path.join(out_dir, "fig2_fields_f0.1Hz.xdmf"),
-        r"Saturated ($\Pi \gg 1$)":         os.path.join(out_dir, "fig2_fields_f0.001Hz.xdmf"),
+        r"Diffusion-starved ($\Pi \ll 1$)": os.path.join(out_dir, "fig2_fields_f100.0Hz.xdmf"),
+        r"Transition ($\Pi \sim 1$)":       os.path.join(out_dir, "fig2_fields_f3.0Hz.xdmf"),
+        r"Saturated ($\Pi \gg 1$)":         os.path.join(out_dir, "fig2_fields_f0.01Hz.xdmf"),
     }
     fig2_p = os.path.join(out_dir, "figures", "fig2_multifield_regimes")
     fig4_p = os.path.join(out_dir, "figures", "fig4_regime_map")

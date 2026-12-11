@@ -150,11 +150,11 @@ def get_ufl_constitutive():
         dcT_dcL = (N_T / N_L_SITES) * K_T / ((1.0 + K_T * theta_L) ** 2)
         return 1.0 + dcT_dcL
 
-    def f_fatigue_carrara(alpha_bar, alpha_T):
+    def f_fatigue_carrara(alpha_bar, alpha_T, p_fat: float = 1.25):
         return ufl.conditional(
             ufl.le(alpha_bar, alpha_T),
             1.0,
-            (2.0 * alpha_T / (alpha_bar + alpha_T)) ** 2,
+            (2.0 * alpha_T / (alpha_bar + alpha_T)) ** p_fat,
         )
 
     return eps_2d, miehe_spectral_split_elastoplastic, theta_b_langmuir_mclean, oriani_trapping_factor, f_fatigue_carrara

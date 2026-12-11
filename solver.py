@@ -421,8 +421,8 @@ def run_h2_fatigue(
     phys_sig = np.array([
         float(u_max), float(alpha_T_num), float(p_H2_MPa), float(freq_Hz),
         float(cfg.sigma_y0), float(cfg.Gc0), float(cfg.xi_help), float(cfg.beta_p),
-        float(cfg.dg_b), float(cfg.W_B_trap), float(c_init_val), float(crack_bc_d),
-        float(diff_time_scale), float(max_stag_it), 9.0
+        float(cfg.dg_b), float(cfg.W_B_trap), float(cfg.D_L), float(c_init_val),
+        float(crack_bc_d), float(diff_time_scale), float(max_stag_it), 10.0
     ], dtype=np.float64)
     a_stop = 0.48 * W if specimen.upper() == "CT" else 0.50 * W
 
@@ -624,7 +624,7 @@ def run_h2_fatigue(
                 if specimen.upper() == "SENT"
                 else delta_K_astm_ct(delta_P_per_B, a_eff, W)
             )
-            r_p_mm = max((1.0 / (3.0 * np.pi)) * ((dK_val * np.sqrt(1000.0)) / (2.0 * cfg.sigma_y0)) ** 2, cfg.ell)
+            r_p_mm = max((1.0 / (3.0 * np.pi)) * ((dK_val * np.sqrt(1000.0)) / (2.0 * cfg.sigma_y0)) ** 2, 1e-6)
             Pi_val = cfg.D_L / (freq_Hz * r_p_mm**2)
             rows.append([
                 cycle, a_eff, delta_P_per_B, dK_val, Pi_val,
