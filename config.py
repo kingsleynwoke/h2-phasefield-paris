@@ -20,13 +20,15 @@ N_A = 6.02214e23                # Avogadro's number
 B_ABEL_NOBLE = 1.584e-5         # m^3 / mol (H2 covolume)
 
 
-def sieverts_c_env_sites(p_H2_MPa: float, S0: float = 1.0e5, H_s: float = 28600.0) -> float:
+def sieverts_c_env_sites(p_H2_MPa: float, S0: float = 140.0, H_s: float = 28600.0) -> float:
     """
-    Environmental lattice H concentration c_env [atoms / m^3] via Abel-Noble fugacity
-    and Sieverts' law for gaseous H2 in ferritic API 5L pipeline steel at p_H2_MPa.
-    Calibrated so p_H2 = 5.5 MPa gives c_env ~ 2.5 mol H/m^3 (~0.32 wppm, theta_b ~ 0.33
-    in bulk rising to ~0.50+ in the crack-tip hydrostatic zone; cf. San Marchi et al. 2012,
-    Martinez-Paneda et al. 2018).
+    Environmental lattice H concentration c_L_env [atoms / m^3] via Abel-Noble fugacity
+    and Sieverts' law for gaseous H2 in pure BCC ferritic iron at p_H2_MPa.
+    Calibrated to Sofronis & McMeeking (1989) / San Marchi et al. (2012) pure lattice
+    solubility: at p_H2 = 5.5 MPa, c_L_env ~ 3.5e-3 mol H/m^3 (~2.11e21 atoms/m^3,
+    theta_L ~ 4.1e-9), ensuring physically active Oriani dislocation trapping
+    (trap_cap ~ 1.3-8.7 in the crack-tip plastic zone) alongside realistic Langmuir-McLean
+    grain-boundary occupancy (theta_b ~ 0.39 in bulk rising to ~0.57-0.62 ahead of tip).
     """
     if p_H2_MPa <= 0.0:
         return 0.0
@@ -58,18 +60,18 @@ def get_steel_preset(grade: str = "X52", mode: str = "ep_hede_help") -> SteelCon
     presets = {
         "X52": SteelConfig(
             name="API 5L X52", E=207e3, nu=0.3, sigma_y0=380.0, n_hard=0.14,
-            Gc0=30.0, ell=0.05, D_L=1.0e-3, chi_hede=0.89, dg_b=30.5e3,
-            W_B_trap=20e3, xi_help=0.15, beta_p=0.15, mode=mode
+            Gc0=30.0, ell=0.05, D_L=1.0e-3, chi_hede=0.89, dg_b=47.0e3,
+            W_B_trap=48.0e3, xi_help=0.15, beta_p=0.15, mode=mode
         ),
         "X65": SteelConfig(
             name="API 5L X65", E=208e3, nu=0.3, sigma_y0=450.0, n_hard=0.12,
-            Gc0=28.0, ell=0.05, D_L=7.5e-4, chi_hede=0.89, dg_b=30.5e3,
-            W_B_trap=21e3, xi_help=0.16, beta_p=0.15, mode=mode
+            Gc0=28.0, ell=0.05, D_L=7.5e-4, chi_hede=0.89, dg_b=47.0e3,
+            W_B_trap=49.0e3, xi_help=0.16, beta_p=0.15, mode=mode
         ),
         "X70": SteelConfig(
             name="API 5L X70", E=210e3, nu=0.3, sigma_y0=510.0, n_hard=0.10,
-            Gc0=25.0, ell=0.05, D_L=5.0e-4, chi_hede=0.89, dg_b=30.5e3,
-            W_B_trap=22e3, xi_help=0.18, beta_p=0.15, mode=mode
+            Gc0=25.0, ell=0.05, D_L=5.0e-4, chi_hede=0.89, dg_b=47.0e3,
+            W_B_trap=50.0e3, xi_help=0.18, beta_p=0.15, mode=mode
         ),
     }
     if grade not in presets:

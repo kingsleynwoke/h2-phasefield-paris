@@ -322,7 +322,7 @@ def _compute_field_limits(field_names, cropped_arrays, intact_ep_arrays=None):
                 vmax = max(float(np.max(all_v)), 1.0) if float(np.max(all_v)) > 0.1 else max(float(np.max(all_v)), 1e-3)
             else:
                 vmin = 1.0
-                vmax = float(np.max(all_v))
+                vmax = max(float(np.max(all_v)), 1.05)
         if vmax <= vmin:
             vmax = vmin + max(abs(vmin) * 0.05, 1e-4)
         col_limits[fname] = (vmin, vmax)
@@ -920,6 +920,8 @@ def plot_fig6_modified_paris(
     Pi_grid = np.logspace(np.log10(min(Pis) * 0.4), np.log10(max(Pis) * 2.5), 250)
 
     log_Cpiv_air = fit["log10_C_piv_air"]
+    log_Cpiv_lo = fit.get("log10_C_piv_lo", log_Cpiv_air)
+    m_lo = fit.get("m_lo", fit["m_air"])
     dC_sat, Pi_c_C, k_C = fit["C_sigmoid_params"]
     dm_sat, Pi_c_m, k_m = fit["m_sigmoid_params"]
     r2_C = fit.get("r2_C", 1.0)
@@ -928,26 +930,28 @@ def plot_fig6_modified_paris(
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(15.5, 5.5))
 
     # Panel (a): Pivoted log10 C_piv(Pi) at Delta K_0
-    ax1.axhline(log_Cpiv_air, color="#777777", linestyle=":", linewidth=1.4, label="Air limit")
-    ax1.axhline(log_Cpiv_air + dC_sat, color="#777777", linestyle="--", linewidth=1.3, label="Saturated limit")
+    ax1.axhline(log_Cpiv_air, color="#777777", linestyle=":", linewidth=1.4, label="Air baseline")
+    if abs(log_Cpiv_lo - log_Cpiv_air) > 0.05:
+        ax1.axhline(log_Cpiv_lo, color="#56B4E9", linestyle=":", linewidth=1.3, label=r"Bulk-charged ($\Pi \to 0$)")
+    ax1.axhline(log_Cpiv_lo + dC_sat, color="#777777", linestyle="--", linewidth=1.3, label=r"Saturated ($\Pi \to \infty$)")
     ax1.axvline(Pi_c_C, color="#009E73", linestyle="-.", linewidth=1.3, alpha=0.8)
     ax1.semilogx(Pis, log_Cpivs, "o", color="#111111", markersize=7.0, label="Phase-field FEM")
-    ax1.semilogx(Pi_grid, sigmoid_paris(Pi_grid, log_Cpiv_air, *fit["C_sigmoid_params"]),
+    ax1.semilogx(Pi_grid, sigmoid_paris(Pi_grid, log_Cpiv_lo, *fit["C_sigmoid_params"]),
                  color="#D55E00", linewidth=2.2, label=rf"Modified Paris ($R^2={r2_C:.3f}$)")
     ax1.set_xlabel(r"Dimensionless number, $\Pi = D_L / (f \ell_p^2)$", fontsize=12.5)
     ax1.set_ylabel(rf"$\log_{{10}} C_{{\mathrm{{piv}}}}(\Pi)\ [\mathrm{{mm/cyc\ at\ }}\Delta K_0={dK_pivot:g}]$", fontsize=12.0)
     ax1.grid(True, which="both")
     _enable_minor_ticks(ax1, logx=True, logy=False)
     ax1.tick_params(axis="both", labelsize=12)
-    ax1.legend(loc="lower right", fontsize=10.0, frameon=True)
+    ax1.legend(loc="lower right", fontsize=9.5, frameon=True)
     _panel_label(ax1, "(a)")
 
     # Panel (b): m_eff(Pi)
-    ax2.axhline(fit["m_air"], color="#777777", linestyle=":", linewidth=1.4, label="Air limit")
-    ax2.axhline(fit["m_air"] + dm_sat, color="#777777", linestyle="--", linewidth=1.3, label="Saturated limit")
+    ax2.axhline(fit["m_air"], color="#777777", linestyle=":", linewidth=1.4, label="Air baseline")
+    ax2.axhline(m_lo + dm_sat, color="#777777", linestyle="--", linewidth=1.3, label=r"Saturated ($\Pi \to \infty$)")
     ax2.axvline(Pi_c_m, color="#009E73", linestyle="-.", linewidth=1.3, alpha=0.8)
     ax2.semilogx(Pis, [r["m"] for r in scaled_sweep], "s", color="#111111", markersize=7.0, label="Phase-field FEM")
-    ax2.semilogx(Pi_grid, sigmoid_paris(Pi_grid, fit["m_air"], *fit["m_sigmoid_params"]),
+    ax2.semilogx(Pi_grid, sigmoid_paris(Pi_grid, m_lo, *fit["m_sigmoid_params"]),
                  color="#0072B2", linewidth=2.2, label=rf"Modified Paris ($R^2={r2_m:.3f}$)")
     ax2.set_xlabel(r"Dimensionless number, $\Pi = D_L / (f \ell_p^2)$", fontsize=12.5)
     ax2.set_ylabel(r"Paris exponent, $m_{\mathrm{eff}}(\Pi)$", fontsize=12.5)

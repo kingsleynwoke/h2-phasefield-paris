@@ -62,10 +62,9 @@ def radial_return_j2_plane_strain(
     ep_xy_new = ep_xy_old + factor * dev_xy
     eq_p_new = eq_p_old + d_gamma
 
-    # Reference-hardening slip damage work: HELP lowers flow stress -> higher dislocation
-    # glide d_gamma -> directly increases microstructural plastic fracture work (zero extra params)
-    sy_ref = sigma_y0 * (1.0 + (E * eq_p_new) / sigma_y0) ** n_hard
-    d_psi_p = sy_ref * d_gamma
+    # Exact Clausius-Duhem incremental plastic dissipation: d_psi_p = sigma_y(eq_p, theta_b) * d_gamma
+    sy_new = sy_scale * (1.0 + (E * eq_p_new) / sigma_y0) ** n_hard
+    d_psi_p = sy_new * d_gamma
 
     return ep_xx_new, ep_yy_new, ep_zz_new, ep_xy_new, eq_p_new, d_psi_p
 

@@ -8,33 +8,66 @@ import os
 import numpy as np
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
-from config import get_steel_preset, sieverts_c_env_sites
+from config import get_steel_preset, sieverts_c_env_sites, N_L_SITES, RT_J
 from constitutive import radial_return_j2_plane_strain
-from postprocess_paris import fit_modified_paris_law, decompose_hede_help
+from postprocess_paris import (
+    _astm_e647_dadN,
+    asme_b3112_upper_bound_dadN,
+    nist_air_baseline_dadN,
+    fit_modified_paris_law,
+    decompose_hede_help,
+)
 
 
-def test_sieverts_monotonic():
+def test_sieverts_monotonic_and_active_oriani_trapping():
     c0 = sieverts_c_env_sites(0.0)
     c5 = sieverts_c_env_sites(5.5)
     c34 = sieverts_c_env_sites(34.0)
     assert c0 == 0.0
     assert 0.0 < c5 < c34
+    # Verify Oriani dislocation trapping is genuinely active in the plastic zone (not dead at 1.000)
+    cfg = get_steel_preset("X52", mode="ep_hede_help")
+    K_T = np.exp(cfg.W_B_trap / RT_J)
+    N_T = 10.0 ** (23.26 - 2.33 * np.exp(-5.5 * 0.15))
+    theta_L = c5 / N_L_SITES
+    trap_cap = 1.0 + (N_T / N_L_SITES) * K_T / ((1.0 + K_T * theta_L) ** 2)
+    assert trap_cap > 2.0, f"Expected active Oriani trap_cap > 2.0, got {trap_cap:.4f}"
 
 
-def test_j2_return_isochoric():
+def test_j2_return_isochoric_and_clausius_duhem():
     cfg = get_steel_preset("X52", mode="ep_hede_help")
     z = np.zeros(2)
+    theta_b = np.array([0.5, 0.5])
     nx, ny, nz, nxy, neq, dwp = radial_return_j2_plane_strain(
         np.array([0.01, 0.0005]), np.array([-0.003, -0.00015]), z,
-        z, z, z, z, z, np.array([0.5, 0.5]),
+        z, z, z, z, z, theta_b,
         cfg.E, cfg.nu, cfg.sigma_y0, cfg.n_hard, cfg.xi_help
     )
     assert neq[0] > 0.0 and neq[1] == 0.0
     assert np.max(np.abs(nx + ny + nz)) < 1e-12
-    assert dwp[0] > 0.0
+    # Exact Clausius-Duhem: d_psi_p == sigma_y(eq_p, theta_b) * d_gamma
+    sy_expected = cfg.sigma_y0 * (1.0 - cfg.xi_help * theta_b[0]) * ((1.0 + (cfg.E * neq[0]) / cfg.sigma_y0) ** cfg.n_hard)
+    assert abs(dwp[0] - sy_expected * neq[0]) < 1e-9
+
+
+def test_astm_e647_interior_derivative_and_asme_cc2938():
+    # Interior-only quadratic derivative must return NaN on boundaries and exact derivative inside
+    N = np.arange(1, 15, dtype=float)
+    a = 6.35 + 0.08 * N + 0.005 * (N ** 2)
+    rates = _astm_e647_dadN(N, a, half_win=2)
+    assert np.isnan(rates[0]) and np.isnan(rates[1]) and np.isnan(rates[-1]) and np.isnan(rates[-2])
+    exact_inside = 0.08 + 0.010 * N[2:-2]
+    assert np.max(np.abs(rates[2:-2] - exact_inside)) < 1e-12
+
+    # ASME Code Case 2938 must strictly exceed Air baseline across Paris regime (10-30 MPa*sqrt(m))
+    dK = np.array([10.0, 15.0, 20.0, 30.0])
+    air = nist_air_baseline_dadN(dK, R_ratio=0.5)
+    asme = asme_b3112_upper_bound_dadN(dK, R_ratio=0.5)
+    assert np.all(asme > 10.0 * air)
 
 
 def test_modified_paris_and_decomposition():
+    # Uncharged Air-anchored sweep
     mock_sweep = [
         {"Pi": 1e-3, "C": 1.05e-8, "m": 3.01},
         {"Pi": 1e-1, "C": 2.2e-8, "m": 3.10},
@@ -43,7 +76,26 @@ def test_modified_paris_and_decomposition():
         {"Pi": 1e3,  "C": 3.1e-7, "m": 3.75},
     ]
     fit = fit_modified_paris_law(mock_sweep, 1e-8, 3.0)
-    assert fit["C_sigmoid_params"][0] > 1.0
+    assert fit["C_sigmoid_params"][0] > 1.0 and fit["r2_C"] > 0.99
+
+    # Pre-charged sweep (bulk plateau at ~2x Air rising to ~5x Air at dK_pivot=18)
+    dK0 = 18.0
+    rate_air_0 = 1e-8 * (dK0 ** 3.0)
+    pre_sweep = [
+        {"Pi": pi, "C": (mult * rate_air_0) / (dK0 ** m), "m": m}
+        for pi, mult, m in [
+            (1e-2, 2.00, 2.95),
+            (1e-1, 2.15, 2.90),
+            (0.5,  2.70, 2.80),
+            (1.5,  3.55, 2.68),
+            (5.0,  4.45, 2.58),
+            (25.0, 4.88, 2.52),
+            (200., 4.98, 2.50),
+        ]
+    ]
+    fit_pre = fit_modified_paris_law(pre_sweep, 1e-8, 3.0, dK_pivot=dK0)
+    assert fit_pre["r2_C"] > 0.98 and fit_pre["log10_C_piv_lo"] > fit_pre["log10_C_piv_air"]
+
     d = decompose_hede_help(
         {"C": 1e-8, "m": 3.0}, {"C": 1.8e-7, "m": 3.5}, {"C": 2.5e-7, "m": 3.6}, 15.0
     )
@@ -51,7 +103,8 @@ def test_modified_paris_and_decomposition():
 
 
 if __name__ == "__main__":
-    test_sieverts_monotonic()
-    test_j2_return_isochoric()
+    test_sieverts_monotonic_and_active_oriani_trapping()
+    test_j2_return_isochoric_and_clausius_duhem()
+    test_astm_e647_interior_derivative_and_asme_cc2938()
     test_modified_paris_and_decomposition()
     print("All physics unit tests PASSED.")

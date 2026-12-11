@@ -11,26 +11,23 @@ from scipy.optimize import curve_fit
 
 def _astm_e647_dadN(N: np.ndarray, a: np.ndarray, half_win: int = 2) -> np.ndarray:
     """
-    ASTM E647 Appendix X1 incremental polynomial crack growth rate da/dN:
-    fits a local quadratic a(N) over a (2*half_win + 1)-point window (default 5-point)
-    and evaluates its analytical derivative, eliminating discrete element-stepping jitter.
+    Strict ASTM E647 Appendix X1 incremental polynomial crack growth rate da/dN:
+    fits a local quadratic a(N) over a centered (2*half_win + 1)-point window
+    (default 5-point) and evaluates its analytical derivative ONLY at interior
+    points (boundary points are marked NaN to prevent one-sided quadratic overshoot).
     """
     n_pts = len(N)
-    if n_pts < 4:
+    if n_pts < 2 * half_win + 3:
         return np.gradient(a, N)
-    rates = np.empty(n_pts, dtype=float)
-    for i in range(n_pts):
-        lo = max(0, i - half_win)
-        hi = min(n_pts, i + half_win + 1)
-        if hi - lo < 3:
-            lo = max(0, min(lo, n_pts - 3))
-            hi = min(n_pts, lo + 3)
+    rates = np.full(n_pts, np.nan, dtype=float)
+    for i in range(half_win, n_pts - half_win):
+        lo = i - half_win
+        hi = i + half_win + 1
         N_w = N[lo:hi] - N[i]
         a_w = a[lo:hi]
-        deg = 2 if len(N_w) >= 3 else 1
-        coeffs = np.polyfit(N_w, a_w, deg)
-        # Derivative of c0*x^2 + c1*x + c2 at x = 0 is c1 (or c0 for deg=1)
-        rates[i] = float(coeffs[-2])
+        coeffs = np.polyfit(N_w, a_w, 2)
+        # Derivative of c0*x^2 + c1*x + c2 at x = 0 is c1
+        rates[i] = float(coeffs[1])
     return rates
 
 
@@ -42,7 +39,7 @@ def extract_paris_curve(csv_path: str, dK_pivot: float = 15.0, max_ct_a_mm: floa
     Pi_med = float(np.median(df["Pi"].values))
 
     da_dN = _astm_e647_dadN(N, a, half_win=2)
-    valid = (da_dN > 1e-9) & (dK > 0)
+    valid = np.isfinite(da_dN) & (da_dN > 1e-9) & (dK > 0)
 
     # Enforce ASTM E647 small-scale yielding & fine-mesh validity on 1-inch C(T) (a0 ~ 6.35 mm)
     if a[0] >= 4.0:
@@ -106,26 +103,58 @@ def fit_modified_paris_law(sweep_results: list, C_air: float, m_air: float, dK_p
     log_Cpiv_air = float(np.log10(C_piv_air))
     log_Cpivs = np.array([np.log10(r["C"] * (dK_pivot ** r["m"])) for r in sweep_results], dtype=float)
 
-    dC_guess = float(np.clip(np.max(log_Cpivs) - log_Cpiv_air, 0.05, 4.5))
-    dm_guess = float(np.clip(ms[int(np.argmax(Pis))] - m_air, -3.0, 3.5))
     Pi_guess = float(np.clip(np.median(Pis), 1e-4, 1e4))
+    precharged_offset = (len(Pis) >= 5) and ((float(np.min(log_Cpivs)) - log_Cpiv_air) > 0.08)
 
-    popt_C, _ = curve_fit(
-        lambda Pi, dC, Pic, k: sigmoid_paris(Pi, log_Cpiv_air, dC, Pic, k),
-        Pis, log_Cpivs,
-        p0=[dC_guess, Pi_guess, 1.0],
-        bounds=([0.0, 1e-5, 0.15], [5.0, 1e5, 5.0]),
-        maxfev=10000,
-    )
-    popt_m, _ = curve_fit(
-        lambda Pi, dm, Pic, k: sigmoid_paris(Pi, m_air, dm, Pic, k),
-        Pis, ms,
-        p0=[dm_guess, Pi_guess, 1.0],
-        bounds=([-3.5, 1e-5, 0.15], [4.0, 1e5, 5.0]),
-        maxfev=10000,
-    )
-    pred_C = sigmoid_paris(Pis, log_Cpiv_air, *popt_C)
-    pred_m = sigmoid_paris(Pis, m_air, *popt_m)
+    if precharged_offset:
+        # Pre-charged pipeline steel: Pi -> 0 approaches bulk-charged (c_L = c_env) plateau >= Air
+        lo_C_init = float(np.min(log_Cpivs))
+        dC_guess = float(np.clip(float(np.max(log_Cpivs)) - lo_C_init, 0.05, 4.5))
+        popt_C4, _ = curve_fit(
+            sigmoid_paris,
+            Pis, log_Cpivs,
+            p0=[lo_C_init, dC_guess, Pi_guess, 1.0],
+            bounds=([log_Cpiv_air, 0.0, 1e-5, 0.15], [lo_C_init + 0.05, 5.0, 1e5, 5.0]),
+            maxfev=15000,
+        )
+        log_Cpiv_lo = float(popt_C4[0])
+        popt_C = popt_C4[1:]
+
+        m_fast = float(ms[int(np.argmin(Pis))])
+        dm_guess = float(np.clip(ms[int(np.argmax(Pis))] - m_fast, -3.0, 3.5))
+        m_min_b = min(m_air, float(np.min(ms))) - 0.5
+        m_max_b = max(m_air, float(np.max(ms))) + 0.5
+        popt_m4, _ = curve_fit(
+            sigmoid_paris,
+            Pis, ms,
+            p0=[m_fast, dm_guess, Pi_guess, 1.0],
+            bounds=([m_min_b, -3.5, 1e-5, 0.15], [m_max_b, 4.0, 1e5, 5.0]),
+            maxfev=15000,
+        )
+        m_lo = float(popt_m4[0])
+        popt_m = popt_m4[1:]
+    else:
+        log_Cpiv_lo = log_Cpiv_air
+        m_lo = float(m_air)
+        dC_guess = float(np.clip(np.max(log_Cpivs) - log_Cpiv_air, 0.05, 4.5))
+        dm_guess = float(np.clip(ms[int(np.argmax(Pis))] - m_air, -3.0, 3.5))
+        popt_C, _ = curve_fit(
+            lambda Pi, dC, Pic, k: sigmoid_paris(Pi, log_Cpiv_air, dC, Pic, k),
+            Pis, log_Cpivs,
+            p0=[dC_guess, Pi_guess, 1.0],
+            bounds=([0.0, 1e-5, 0.15], [5.0, 1e5, 5.0]),
+            maxfev=10000,
+        )
+        popt_m, _ = curve_fit(
+            lambda Pi, dm, Pic, k: sigmoid_paris(Pi, m_air, dm, Pic, k),
+            Pis, ms,
+            p0=[dm_guess, Pi_guess, 1.0],
+            bounds=([-3.5, 1e-5, 0.15], [4.0, 1e5, 5.0]),
+            maxfev=10000,
+        )
+
+    pred_C = sigmoid_paris(Pis, log_Cpiv_lo, *popt_C)
+    pred_m = sigmoid_paris(Pis, m_lo, *popt_m)
     ss_tot_C = float(np.sum((log_Cpivs - np.mean(log_Cpivs)) ** 2))
     ss_tot_m = float(np.sum((ms - np.mean(ms)) ** 2))
     r2_C = 1.0 - float(np.sum((log_Cpivs - pred_C) ** 2)) / ss_tot_C if ss_tot_C > 1e-12 else 1.0
@@ -135,7 +164,9 @@ def fit_modified_paris_law(sweep_results: list, C_air: float, m_air: float, dK_p
         "dK_pivot": float(dK_pivot),
         "log10_C_air": float(np.log10(C_air)),
         "log10_C_piv_air": log_Cpiv_air,
+        "log10_C_piv_lo": log_Cpiv_lo,
         "m_air": float(m_air),
+        "m_lo": m_lo,
         "C_sigmoid_params": popt_C.tolist(),
         "m_sigmoid_params": popt_m.tolist(),
         "r2_C": float(r2_C),
@@ -170,12 +201,18 @@ def nist_air_baseline_dadN(dK_MPa_sqrtm: np.ndarray, R_ratio: float = 0.5) -> np
 
 def asme_b3112_upper_bound_dadN(dK_MPa_sqrtm: np.ndarray, R_ratio: float = 0.5) -> np.ndarray:
     """
-    Reference ASME B31.12 / ASME BPVC Section VIII Div. 3 Case KD-10 ferritic steel
-    gaseous H2 master fatigue crack growth curve [mm/cycle].
+    Verified ASME BPVC Section VIII Div. 3 Code Case 2938 / ASME B31.12 Code Case 220
+    ferritic steel gaseous H2 master fatigue crack growth curve [mm/cycle]
+    (San Marchi et al., PVP2019-93907, converted from m/cycle to mm/cycle):
+      da/dN = (da/dN)_air + [ (b1)^(-1) + (b2)^(-1) ]^(-1)
+      b1 = 3.5e-11 * ((1 + 0.4286*R)/(1 - R)) * dK^6.5   (low-dK branch)
+      b2 = 1.5e-8  * ((1 + 2.0*R)/(1 - R))    * dK^3.66  (high-dK branch)
+    Gives exact knee dK_c = 10.07 MPa*sqrt(m) at R = 0.5.
     """
-    a1, m1 = 4.08e-11, 6.48
-    a2, m2 = 3.50e-8, 3.00
-    f_R = ((2.88 - R_ratio) / (2.88 - 0.1)) ** (-1.0)
-    rate1 = a1 * f_R * (dK_MPa_sqrtm ** m1)
-    rate2 = a2 * f_R * (dK_MPa_sqrtm ** m2)
-    return np.minimum(rate1, rate2)
+    dK = np.asarray(dK_MPa_sqrtm, dtype=float)
+    air_rate = nist_air_baseline_dadN(dK, R_ratio)
+    fR_low = (1.0 + 0.4286 * R_ratio) / max(1.0 - R_ratio, 1e-6)
+    fR_hi = (1.0 + 2.0 * R_ratio) / max(1.0 - R_ratio, 1e-6)
+    b1 = 3.5e-11 * fR_low * (dK ** 6.5)
+    b2 = 1.5e-8 * fR_hi * (dK ** 3.66)
+    return air_rate + 1.0 / (1.0 / np.maximum(b1, 1e-30) + 1.0 / np.maximum(b2, 1e-30))

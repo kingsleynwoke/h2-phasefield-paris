@@ -139,7 +139,8 @@ def run_h2_fatigue(
     checkpoint_path: str = None,
     alpha_T_val: float = None,   # Optional Carrara fatigue threshold [N/mm^2] (default Gc0 / (12*ell))
     max_stag_it: int = 80,       # Full staggered convergence at peak load (prevents high-dK throttling)
-    diff_time_scale: float = 9.0,  # Process-zone Damkohler scale (ell_FPZ / ell)^2 = 3^2
+    diff_time_scale: float = 1.0,  # Exact 1:1 physical diffusion timescale (matches logged Pi = D_L / (f*r_p^2))
+    c_init: float = None,        # Initial normalized H concentration (default 1.0 for pre-charged H2 pipeline steel)
 ):
     eps_2d, miehe_split, theta_b_lm, oriani_trap, f_fat = get_ufl_constitutive()
 
@@ -182,10 +183,11 @@ def run_h2_fatigue(
     d_old = fem.Function(V_s)
     c_norm = fem.Function(V_s, name="c_L_normalized")
     c_old = fem.Function(V_s)
-    # In-situ gaseous H2: interior steel starts uncharged (0.0); exposed V-notch/crack flanks = 1.0
+    # Pre-charged service pipeline steel: c_init = 1.0 (c_L = c_env) when p_H2 > 0, 0.0 in Air
     c_bc_val = 1.0 if p_H2_MPa > 0.0 else 0.0
-    c_norm.x.array[:] = 0.0
-    c_old.x.array[:] = 0.0
+    c_init_val = float(c_init) if (c_init is not None and p_H2_MPa > 0.0) else c_bc_val
+    c_norm.x.array[:] = c_init_val
+    c_old.x.array[:] = c_init_val
     sigma_h_fn = fem.Function(V_s, name="sigma_h_MPa")
     eq_p_p1 = fem.Function(V_s, name="eq_plastic_strain")
 
@@ -193,7 +195,7 @@ def run_h2_fatigue(
     ep_xx_old, ep_yy_old, ep_zz_old, ep_xy_old = (fem.Function(V_dg) for _ in range(4))
     eq_p, eq_p_old = fem.Function(V_dg, name="eq_p_dg0"), fem.Function(V_dg)
     psi_p, psi_p_old = fem.Function(V_dg), fem.Function(V_dg)
-    H_field = fem.Function(V_dg, name="H_history")
+    H_field, H_old = fem.Function(V_dg, name="H_history"), fem.Function(V_dg)
     alpha_bar, alpha_old = fem.Function(V_dg, name="alpha_bar"), fem.Function(V_dg)
 
     # Auto-detect geometry dimensions from mesh when not explicitly supplied
@@ -272,6 +274,21 @@ def run_h2_fatigue(
         exp_dofs = fem.locate_dofs_geometrical(V_s, exposed)
         c_norm.x.array[exp_dofs] = c_bc_val
         c_old.x.array[exp_dofs] = c_bc_val
+
+    # Elastic loading-pin collar mask on C(T) so rigid-pin Dirichlet BCs never nucleate spurious damage
+    if specimen.upper() == "CT":
+        dg_xy = V_dg.tabulate_dof_coordinates()
+        r_collar_sq = (1.6 * r_pin) ** 2
+        pin_collar_mask = (
+            (dg_xy[:, 0] ** 2 + (dg_xy[:, 1] - y_pin) ** 2 <= r_collar_sq)
+            | (dg_xy[:, 0] ** 2 + (dg_xy[:, 1] + y_pin) ** 2 <= r_collar_sq)
+        )
+    else:
+        pin_collar_mask = np.zeros(len(H_field.x.array), dtype=bool)
+    has_pin_collar = bool(np.any(pin_collar_mask))
+
+    # Analytical plane-strain von Mises elastic yield energy density [N/mm^2] (zero magic constants)
+    alpha_yield_end = (cfg.sigma_y0 ** 2) / (2.0 * cfg.E * (1.0 - cfg.nu + cfg.nu ** 2))
 
     # 1. Mechanical Equilibrium (dolfinx <= 0.9 NewtonSolver and >= 0.10 SNES NonlinearProblem)
     global _SOLVER_COUNTER
@@ -395,9 +412,10 @@ def run_h2_fatigue(
     phys_sig = np.array([
         float(u_max), float(alpha_T_num), float(p_H2_MPa), float(freq_Hz),
         float(cfg.sigma_y0), float(cfg.Gc0), float(cfg.xi_help), float(cfg.beta_p),
-        float(cfg.dg_b), float(diff_time_scale), float(max_stag_it), 7.0
+        float(cfg.dg_b), float(cfg.W_B_trap), float(c_init_val),
+        float(diff_time_scale), float(max_stag_it), 8.0
     ], dtype=np.float64)
-    a_stop = 0.52 * W if specimen.upper() == "CT" else 0.50 * W
+    a_stop = 0.48 * W if specimen.upper() == "CT" else 0.50 * W
 
     if resume and os.path.exists(ckpt_path):
         with np.load(ckpt_path) as ckpt:
@@ -439,9 +457,10 @@ def run_h2_fatigue(
                 psi_p.x.array[:] = ckpt["psi_p_old"]
                 psi_p_old.x.array[:] = ckpt["psi_p_old"]
                 H_field.x.array[:] = ckpt["H_field"]
+                H_old.x.array[:] = ckpt["H_field"]
                 alpha_bar.x.array[:] = ckpt["alpha_bar"]
                 alpha_old.x.array[:] = ckpt["alpha_old"]
-                for fn in (u, d, d_old, c_norm, c_old, ep_xx, ep_yy, ep_zz, ep_xy, eq_p, psi_p, H_field, alpha_bar, alpha_old):
+                for fn in (u, d, d_old, c_norm, c_old, ep_xx, ep_yy, ep_zz, ep_xy, eq_p, psi_p, H_field, H_old, alpha_bar, alpha_old):
                     fn.x.scatter_forward()
 
                 if start_step >= total_steps:
@@ -517,7 +536,9 @@ def run_h2_fatigue(
 
             tmp_psi_e.interpolate(psi_e_expr)
             drive = tmp_psi_e.x.array + (cfg.beta_p * psi_p.x.array if cfg.mode != "elastic_hede" else 0.0)
-            H_field.x.array[:] = np.maximum(H_field.x.array, drive)
+            if has_pin_collar:
+                drive = np.where(pin_collar_mask, 0.0, drive)
+            H_field.x.array[:] = np.maximum(H_old.x.array, drive)
 
             if diff_prob is not None:
                 proj_sh.solve()
@@ -534,14 +555,16 @@ def run_h2_fatigue(
         P_min_cyc = min(P_min_cyc, P_cur)
         P_max_cyc = max(P_max_cyc, P_cur)
 
-        # Commit fatigue history on loading increments above the elastic bulk endurance gate
+        # Commit fatigue history on loading increments above the plane-strain yield energy density
         tmp_alpha.interpolate(alpha_expr)
         d_alpha = np.maximum(tmp_alpha.x.array - alpha_old.x.array, 0.0)
-        alpha_end = max(alpha_T_num, 0.65)
-        alpha_bar.x.array[:] += np.where(tmp_alpha.x.array > alpha_end, d_alpha, 0.0)
+        if has_pin_collar:
+            d_alpha = np.where(pin_collar_mask, 0.0, d_alpha)
+        alpha_bar.x.array[:] += np.where(tmp_alpha.x.array > alpha_yield_end, d_alpha, 0.0)
         alpha_old.x.array[:] = tmp_alpha.x.array
 
-        # Commit step state
+        # Commit converged step state (H_old committed strictly after staggered convergence)
+        H_old.x.array[:] = H_field.x.array
         d_old.x.array[:] = d.x.array
         c_old.x.array[:] = c_norm.x.array
         ep_xx_old.x.array[:], ep_yy_old.x.array[:] = ep_xx.x.array, ep_yy.x.array
