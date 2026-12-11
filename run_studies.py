@@ -120,6 +120,7 @@ def run_fig3_nist_validation(
     W: float = 25.4,
     a0: float = 6.35,
     u_max: float = None,
+    u_max_air: float = None,
     alpha_T_val: float = 0.30,
     n_cycles: int = 20,
     n_cycles_air: int = 24,
@@ -131,11 +132,13 @@ def run_fig3_nist_validation(
     """
     Study 2 (Fig. 3): ASTM E647 C(T) validation against NIST API 5L X52/X70 data
     (W = 25.4 mm, a0/W = 0.25, R = 0.5 — matching manuscript Section 3) + 600 DPI figure.
-    Pass `freqs=[]` for a fast Air-only check, or `freqs=[1.0, 0.01]` for a fast 2-freq check;
-    completed checkpoints are reused automatically when running the full batch.
+    Air uses a ~22% higher applied load u_max_air (standard ASTM E647 practice since Air has a
+    higher fatigue threshold than 5.5 MPa H2) while keeping all H2 loads u_max unchanged.
     """
     if u_max is None:
         u_max = {"X52": 0.0210, "X65": 0.0200, "X70": 0.0190}.get(grade.upper(), 0.0210)
+    if u_max_air is None:
+        u_max_air = round(1.22 * u_max, 4)
     if freqs is None:
         freqs = [1.0, 0.1, 0.01]
     if alpha_T_val >= 1.5:
@@ -150,7 +153,7 @@ def run_fig3_nist_validation(
     domain = build_ct_mesh(W=W, a0=a0, lc_fine=cfg.ell / 2.0, band_half_y=0.16)
     run_h2_fatigue(
         domain, cfg, specimen="CT", p_H2_MPa=0.0, freq_Hz=1.0,
-        u_max=u_max, R_ratio=0.5, n_cycles=max(n_cycles, n_cycles_air), steps_per_cycle=steps_per_cycle,
+        u_max=u_max_air, R_ratio=0.5, n_cycles=max(n_cycles, n_cycles_air), steps_per_cycle=steps_per_cycle,
         W=W, H=H, a0=a0,
         csv_out=os.path.join(out_dir, f"fig3_{grade}_air.csv"),
         xdmf_out=os.path.join(out_dir, f"fig3_{grade}_air.xdmf"),
@@ -183,6 +186,7 @@ def run_fig4_pi_sweep(
     out_dir: str = "outputs",
     resume: bool = True,
     u_max: float = 0.018,
+    u_max_air: float = None,
     alpha_T_val: float = 0.25,
     n_cycles: int = 18,
     steps_per_cycle: int = 16,
@@ -191,12 +195,14 @@ def run_fig4_pi_sweep(
 ):
     """Study 3 (Figs. 2, 4 & 6): 7-frequency sweep spanning Pi in [1e-2, 3e2] + 600 DPI figures."""
     u_max, alpha_T_val = _sanitize_sent_load(u_max, alpha_T_val)
+    if u_max_air is None:
+        u_max_air = round(1.22 * u_max, 4)
     os.makedirs(out_dir, exist_ok=True)
     domain = build_sent_mesh(lc_fine=0.05 / 2.0, band_half_y=0.16, x_fine_max=11.0)
     cfg_air = get_steel_preset("X52", mode="ep_hede_help")
     run_h2_fatigue(
         domain, cfg_air, specimen="SENT", p_H2_MPa=0.0, freq_Hz=1.0,
-        u_max=u_max, n_cycles=max(n_cycles, 22), steps_per_cycle=steps_per_cycle,
+        u_max=u_max_air, n_cycles=max(n_cycles, 22), steps_per_cycle=steps_per_cycle,
         csv_out=os.path.join(out_dir, "fig4_X52_air.csv"),
         xdmf_out=os.path.join(out_dir, "fig2_fields_air.xdmf"),
         save_every_cycles=3,
@@ -241,6 +247,7 @@ def run_fig5_hede_help_ablation(
     W: float = 25.4,
     a0: float = 6.35,
     u_max: float = 0.0210,
+    u_max_air: float = None,
     alpha_T_val: float = 0.30,
     n_cycles: int = 20,
     n_cycles_air: int = 24,
@@ -253,16 +260,18 @@ def run_fig5_hede_help_ablation(
     ASTM E647 C(T) specimen (unified with Study 2, strict Clausius-Duhem dissipation) + 600 DPI figure.
     Automatically reuses completed Study 2a checkpoints for Air and EP+HEDE+HELP (0.01 Hz).
     """
+    if u_max_air is None:
+        u_max_air = round(1.22 * u_max, 4)
     os.makedirs(out_dir, exist_ok=True)
     H = 1.2 * W
     cfg_base = get_steel_preset("X52", mode="ep_hede_help")
     domain = build_ct_mesh(W=W, a0=a0, lc_fine=cfg_base.ell / 2.0, band_half_y=0.16)
 
-    # Air baseline & full EP+HEDE+HELP (auto-skips in <1s if Study 2a v8.0 checkpoints exist)
+    # Air baseline & full EP+HEDE+HELP (auto-skips in <1s if Study 2a checkpoints exist)
     air_csv = os.path.join(out_dir, "fig3_X52_air.csv")
     run_h2_fatigue(
         domain, cfg_base, specimen="CT", p_H2_MPa=0.0, freq_Hz=1.0,
-        u_max=u_max, R_ratio=0.5, n_cycles=max(n_cycles, n_cycles_air), steps_per_cycle=steps_per_cycle,
+        u_max=u_max_air, R_ratio=0.5, n_cycles=max(n_cycles, n_cycles_air), steps_per_cycle=steps_per_cycle,
         W=W, H=H, a0=a0,
         csv_out=air_csv,
         xdmf_out=os.path.join(out_dir, "fig3_X52_air.xdmf"),
