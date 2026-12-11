@@ -47,14 +47,18 @@ def extract_paris_curve(csv_path: str, dK_pivot: float = 15.0, max_ct_a_mm: floa
         if np.sum(ssy_ok) >= 4:
             valid = ssy_ok
 
-    # Exclude notch incubation and post-notch settling transient (a - a0 < 0.25 mm)
+    # Exclude notch incubation and post-notch wake-settling transient (ASTM E647 precrack
+    # exclusion: >= 8*ell = 0.40 mm ahead of initial machined notch when enough points exist)
     da_from_start = a - a[0]
-    active_strict = valid & (da_from_start >= 0.25)
+    active_strict = valid & (da_from_start >= 0.40)
+    active_med = valid & (da_from_start >= 0.25)
     active_loose = valid & (da_from_start >= 0.04) & (
         da_dN >= 0.05 * float(np.max(da_dN[valid])) if np.any(valid) else False
     )
-    if np.sum(active_strict) >= 5:
+    if np.sum(active_strict) >= 6:
         idx = np.where(active_strict)[0]
+    elif np.sum(active_med) >= 5:
+        idx = np.where(active_med)[0]
     elif np.sum(active_loose) >= 3:
         idx = np.where(active_loose)[0]
     else:
