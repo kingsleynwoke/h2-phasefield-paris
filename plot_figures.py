@@ -24,7 +24,7 @@ import pandas as pd
 import matplotlib.pyplot as plt
 import matplotlib.tri as mtri
 from matplotlib.colors import Normalize, PowerNorm
-from matplotlib.ticker import AutoMinorLocator, LogLocator
+from matplotlib.ticker import AutoMinorLocator, LogLocator, NullFormatter, ScalarFormatter
 from mpl_toolkits.axes_grid1 import make_axes_locatable
 from mpl_toolkits.axes_grid1.inset_locator import inset_axes, mark_inset
 
@@ -629,6 +629,21 @@ def plot_fig2_temporal_evolution(
 # ---------------------------------------------------------------------------
 # Figure 3: NIST Validation & Blind Frequency Prediction + ASME B31.12
 # ---------------------------------------------------------------------------
+def _format_subdecade_logx(ax, x_lo: float, x_hi: float):
+    """Use clean non-overlapping integer ticks on narrow (<1.5 decade) log-x axes."""
+    if x_hi / max(x_lo, 1e-9) < 3.5:
+        candidates = [8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 35, 40]
+        ticks = [t for t in candidates if x_lo * 1.01 <= t <= x_hi * 0.99]
+        if len(ticks) > 7:
+            ticks = ticks[::2]
+        if ticks:
+            ax.set_xticks(ticks)
+            fmt = ScalarFormatter()
+            fmt.set_scientific(False)
+            ax.xaxis.set_major_formatter(fmt)
+            ax.xaxis.set_minor_formatter(NullFormatter())
+
+
 def plot_fig3_nist_validation(
     sim_csvs: dict,
     nist_csv: str = None,
@@ -708,6 +723,7 @@ def plot_fig3_nist_validation(
     ax.set_title(rf"{grade_label} C(T) validation & blind frequency prediction", fontsize=13.5)
     ax.grid(True, which="both")
     _enable_minor_ticks(ax, logx=True, logy=True)
+    _format_subdecade_logx(ax, float(dK_ref[0]), float(dK_ref[-1]))
     ax.tick_params(axis="both", labelsize=12)
     ax.legend(loc="lower right", ncol=1, fontsize=10.0, frameon=True)
 
@@ -856,6 +872,7 @@ def plot_fig5_hede_help(
     ax1.set_ylabel(r"$da/dN\ [\mathrm{mm/cycle}]$", fontsize=12.5)
     ax1.grid(True, which="both")
     _enable_minor_ticks(ax1, logx=True, logy=True)
+    _format_subdecade_logx(ax1, float(dK_grid[0]), float(dK_grid[-1]))
     ax1.tick_params(axis="both", labelsize=12)
     ax1.legend(loc="lower right", fontsize=10.0, frameon=True)
     _panel_label(ax1, "(a)")

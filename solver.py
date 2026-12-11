@@ -48,7 +48,12 @@ def _make_linear_problem(a, L, *, bcs=None, u=None, prefix="lin_"):
     return LinearProblem(a, L, **kwargs)
 
 from config import SteelConfig, VH_OVER_RT, N_L_SITES, RT_J, sieverts_c_env_sites
-from constitutive import radial_return_j2_plane_strain, get_ufl_constitutive
+from constitutive import (
+    radial_return_j2_plane_strain,
+    get_ufl_constitutive,
+    cycle_phase_schedule,
+    aitken_relax,
+)
 from mesh_ct_sent import delta_K_sent, delta_K_astm_ct
 
 
@@ -128,7 +133,7 @@ def run_h2_fatigue(
     u_max: float = 0.018,
     R_ratio: float = 0.5,
     n_cycles: int = 20,
-    steps_per_cycle: int = 20,
+    steps_per_cycle: int = 16,
     W: float = None,
     H: float = None,
     a0: float = None,
@@ -140,7 +145,8 @@ def run_h2_fatigue(
     alpha_T_val: float = None,   # Optional Carrara fatigue threshold [N/mm^2] (default Gc0 / (12*ell))
     max_stag_it: int = 80,       # Full staggered convergence at peak load (prevents high-dK throttling)
     diff_time_scale: float = 1.0,  # Exact 1:1 physical diffusion timescale (matches logged Pi = D_L / (f*r_p^2))
-    c_init: float = None,        # Initial normalized H concentration (default 1.0 for pre-charged H2 pipeline steel)
+    c_init: float = 0.0,         # Initial normalized H (0.0 = in-situ gaseous H2 per NIST autoclave C(T))
+    crack_bc_d: float = 0.5,     # Immersed active crack-surface threshold for gaseous H2 ingress
 ):
     eps_2d, miehe_split, theta_b_lm, oriani_trap, f_fat = get_ufl_constitutive()
 
@@ -173,8 +179,11 @@ def run_h2_fatigue(
     alpha_T_num = alpha_T_val if alpha_T_val is not None else (cfg.Gc0 / (12.0 * cfg.ell))
     alpha_T = fem.Constant(domain, PETSc.ScalarType(alpha_T_num))
 
+    phase_sched = cycle_phase_schedule(steps_per_cycle)
+    dphi_sched = np.diff(np.concatenate([[0.0], phase_sched]))
+    peak_substep = int(np.argmin(np.abs(phase_sched - 0.5))) + 1  # 1-based substep at phi == 0.50
     dt_val = 1.0 / (freq_Hz * steps_per_cycle)
-    dt_diff = fem.Constant(domain, PETSc.ScalarType(diff_time_scale * dt_val))
+    dt_diff = fem.Constant(domain, PETSc.ScalarType(diff_time_scale * dphi_sched[0] / freq_Hz))
     u_top = fem.Constant(domain, PETSc.ScalarType(0.0))
     u_bot = fem.Constant(domain, PETSc.ScalarType(0.0))
 
@@ -183,9 +192,9 @@ def run_h2_fatigue(
     d_old = fem.Function(V_s)
     c_norm = fem.Function(V_s, name="c_L_normalized")
     c_old = fem.Function(V_s)
-    # Pre-charged service pipeline steel: c_init = 1.0 (c_L = c_env) when p_H2 > 0, 0.0 in Air
+    # In-situ gaseous H2 (default c_init = 0.0, matching NIST autoclave C(T)): H2 enters via notch & crack front
     c_bc_val = 1.0 if p_H2_MPa > 0.0 else 0.0
-    c_init_val = float(c_init) if (c_init is not None and p_H2_MPa > 0.0) else c_bc_val
+    c_init_val = float(c_init) if (c_init is not None and p_H2_MPa > 0.0) else 0.0
     c_norm.x.array[:] = c_init_val
     c_old.x.array[:] = c_init_val
     sigma_h_fn = fem.Function(V_s, name="sigma_h_MPa")
@@ -343,7 +352,7 @@ def run_h2_fatigue(
         c_bc_const = fem.Constant(domain, PETSc.ScalarType(c_bc_val))
         trap_cap = oriani_trap(eq_p, c_norm, c_env_sites, cfg.W_B_trap) if cfg.mode != "elastic_hede" else 1.0
         eta_crack = fem.Constant(domain, PETSc.ScalarType(1e4 * cfg.D_L / (cfg.ell**2)))
-        crack_mask = ufl.conditional(ufl.ge(d, 0.9), 1.0, 0.0)
+        crack_mask = ufl.conditional(ufl.ge(d, crack_bc_d), 1.0, 0.0)
 
         v_drift = -D_c * vh_rt_c * ufl.grad(sigma_h_fn)
         h_cell = ufl.CellDiameter(domain)
@@ -412,8 +421,8 @@ def run_h2_fatigue(
     phys_sig = np.array([
         float(u_max), float(alpha_T_num), float(p_H2_MPa), float(freq_Hz),
         float(cfg.sigma_y0), float(cfg.Gc0), float(cfg.xi_help), float(cfg.beta_p),
-        float(cfg.dg_b), float(cfg.W_B_trap), float(c_init_val),
-        float(diff_time_scale), float(max_stag_it), 8.0
+        float(cfg.dg_b), float(cfg.W_B_trap), float(c_init_val), float(crack_bc_d),
+        float(diff_time_scale), float(max_stag_it), 9.0
     ], dtype=np.float64)
     a_stop = 0.48 * W if specimen.upper() == "CT" else 0.50 * W
 
@@ -497,10 +506,16 @@ def run_h2_fatigue(
         print(f"Setup ready in {time.perf_counter() - t_start:.1f}s. Running time steps...", flush=True)
 
     for step in range(start_step + 1, total_steps + 1):
-        t_new = step * dt_val
+        cyc_idx = (step - 1) // steps_per_cycle
+        sub_idx = (step - 1) % steps_per_cycle
+        phi_cur = float(phase_sched[sub_idx])
+        dt_step = float(dphi_sched[sub_idx]) / freq_Hz
+        dt_diff.value = PETSc.ScalarType(diff_time_scale * dt_step)
+        t_new = (cyc_idx + phi_cur) / freq_Hz
+
         u_mean = 0.5 * u_max_cur * (1.0 + R_ratio)
         u_half = 0.5 * u_max_cur * (1.0 - R_ratio)
-        u_app = u_mean - u_half * np.cos(2.0 * np.pi * freq_Hz * t_new)
+        u_app = u_mean - u_half * np.cos(2.0 * np.pi * phi_cur)
         if specimen.upper() == "CT":
             u_top.value = PETSc.ScalarType(0.5 * u_app)
             u_bot.value = PETSc.ScalarType(-0.5 * u_app)
@@ -508,6 +523,8 @@ def run_h2_fatigue(
             u_top.value = PETSc.ScalarType(u_app)
 
         stag_it = 0
+        r_prev_aitken = None
+        omega_aitken = 1.0
         for stag_it in range(1, max_stag_it + 1):
             d_prev = d.x.array.copy()
             solve_mech()
@@ -545,10 +562,15 @@ def run_h2_fatigue(
                 diff_prob.solve()
 
             pf_prob.solve()
-            d.x.array[:] = np.clip(d.x.array, d_old.x.array, 1.0)
-
-            if np.linalg.norm(d.x.array - d_prev) / (np.linalg.norm(d.x.array) + 1e-12) < 5e-4:
+            d_raw = np.clip(d.x.array, d_old.x.array, 1.0)
+            rel_res = np.linalg.norm(d_raw - d_prev) / (np.linalg.norm(d_raw) + 1e-12)
+            if rel_res < 5e-4:
+                d.x.array[:] = d_raw
                 break
+            d_next, r_prev_aitken, omega_aitken = aitken_relax(
+                d_prev, d_raw, r_prev_aitken, omega_aitken, d_old.x.array
+            )
+            d.x.array[:] = d_next
 
         # Exact reaction force P/B [N/mm] on top pin/edge for ASTM Delta K
         P_cur = _compute_reaction_y(res_u_form, V_u, top_uy_dofs)
@@ -581,10 +603,10 @@ def run_h2_fatigue(
                 flush=True,
             )
 
-        # Save ParaView/contour snapshots at PEAK tensile load (u = u_max, mid-cycle)
+        # Save ParaView/contour snapshots at PEAK tensile load (u = u_max, phi = 0.50)
         cyc_cur = (step - 1) // steps_per_cycle + 1
-        peak_substep = max(steps_per_cycle // 2, 1)
-        if xdmf and (step % steps_per_cycle == peak_substep) and (cyc_cur % save_every_cycles == 0):
+        sub_1based = ((step - 1) % steps_per_cycle) + 1
+        if xdmf and (sub_1based == peak_substep) and (cyc_cur % save_every_cycles == 0):
             proj_sh.solve()
             proj_eqp.solve()
             xdmf.write_function(u, t_new)

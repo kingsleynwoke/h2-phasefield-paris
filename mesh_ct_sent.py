@@ -27,7 +27,7 @@ def build_sent_mesh(
     notch_half_h: float = 0.50,
     lc_coarse: float = 0.90,
     lc_fine: float = 0.0125,
-    band_half_y: float = 0.25,
+    band_half_y: float = 0.16,
     x_fine_min: float = None,
     x_fine_max: float = None,
 ):
@@ -99,7 +99,7 @@ def build_ct_mesh(
     a0: float = 6.35,          # mm (a0 / W = 0.25 from load line x = 0)
     lc_coarse: float = 1.6,
     lc_fine: float = 0.025,    # ell / 2 (validated by Fig. 1 convergence; pass ell/4 for fine check)
-    band_half_y: float = 0.25,
+    band_half_y: float = 0.16,
     x_fine_max: float = None,
 ):
     """

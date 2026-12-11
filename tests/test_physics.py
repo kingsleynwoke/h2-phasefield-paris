@@ -9,7 +9,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 from config import get_steel_preset, sieverts_c_env_sites, N_L_SITES, RT_J
-from constitutive import radial_return_j2_plane_strain
+from constitutive import radial_return_j2_plane_strain, cycle_phase_schedule, aitken_relax
 from postprocess_paris import (
     _astm_e647_dadN,
     asme_b3112_upper_bound_dadN,
@@ -102,9 +102,40 @@ def test_modified_paris_and_decomposition():
     assert abs(d["HEDE_percent"] + d["HELP_percent"] - 100.0) < 1e-9
 
 
+def test_cycle_schedule_and_aitken_acceleration():
+    phi = cycle_phase_schedule(16)
+    assert len(phi) == 16
+    assert abs(phi[-1] - 1.0) < 1e-12
+    assert np.min(np.abs(phi - 0.5)) < 1e-12
+    dphi = np.diff(np.concatenate([[0.0], phi]))
+    assert np.all(dphi > 0.0) and abs(np.sum(dphi) - 1.0) < 1e-12
+    # Near-peak loading increment must be finer than unloading increment
+    peak_i = int(np.argmin(np.abs(phi - 0.5)))
+    assert dphi[peak_i] < dphi[-1]
+
+    # Aitken Delta^2 must accelerate slow linear contraction x_{k+1} = 0.92*x_k + 0.08*1.0
+    rho = 0.92
+    d_plain = np.zeros(5)
+    for it_p in range(1, 200):
+        d_new = rho * d_plain + (1.0 - rho)
+        if np.linalg.norm(d_new - d_plain) < 5e-4:
+            break
+        d_plain = d_new
+
+    d_ait = np.zeros(5)
+    r_prev, omega = None, 1.0
+    for it_a in range(1, 200):
+        d_raw = rho * d_ait + (1.0 - rho)
+        if np.linalg.norm(d_raw - d_ait) < 5e-4:
+            break
+        d_ait, r_prev, omega = aitken_relax(d_ait, d_raw, r_prev, omega, np.zeros(5))
+    assert it_a < it_p // 2, f"Expected Aitken ({it_a}) to beat plain ({it_p}) by >2x"
+
+
 if __name__ == "__main__":
     test_sieverts_monotonic_and_active_oriani_trapping()
     test_j2_return_isochoric_and_clausius_duhem()
     test_astm_e647_interior_derivative_and_asme_cc2938()
     test_modified_paris_and_decomposition()
+    test_cycle_schedule_and_aitken_acceleration()
     print("All physics unit tests PASSED.")
