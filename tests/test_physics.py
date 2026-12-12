@@ -149,12 +149,17 @@ def test_narrow_span_chain_rule_and_rul_table():
     assert fit["r2_m"] > 0.99
     assert not fit["m_wide_mask"][0] and all(fit["m_wide_mask"][1:])
 
-    # Modified Paris evaluator + Pipeline RUL comparison table
+    # Modified Paris evaluator + 36-inch API 5L X52 Pipeline RUL comparison table
     df_rul = compute_rul_comparison_table(fit)
-    assert len(df_rul) == 5
-    # Slower frequency (higher Pi) must yield strictly shorter RUL
+    assert len(df_rul) == 4
+    # Slower frequency (higher Pi) must yield strictly shorter RUL bounded by ASME CC 2938 and Air
     n_mod = df_rul["N_mod_paris_cycles"].values
+    n_asme = df_rul["N_ASME_CC2938_cycles"].values
+    n_air = df_rul["N_air_cycles"].values
     assert np.all(np.diff(n_mod) < 0), f"Expected monotonically decreasing RUL with lower freq, got {n_mod}"
+    assert np.all(n_asme <= n_mod) and np.all(n_mod <= n_air), (
+        f"Expected N_ASME ({n_asme}) <= N_mod ({n_mod}) <= N_Air ({n_air})"
+    )
     assert df_rul["life_ratio_vs_ASME"].iloc[0] > df_rul["life_ratio_vs_ASME"].iloc[-1]
     assert eval_modified_paris_dadN(18.0, 100.0, fit) > eval_modified_paris_dadN(18.0, 0.1, fit)
 

@@ -171,6 +171,12 @@ def run_fig3_nist_validation(
             resume=resume, alpha_T_val=alpha_T_val,
         )
 
+    if nist_csv is None:
+        repo_dir = os.path.dirname(os.path.abspath(__file__))
+        candidate_nist = os.path.join(repo_dir, "data", f"nist_{grade.lower()}_5.5MPa_R05.csv")
+        if os.path.exists(candidate_nist):
+            nist_csv = candidate_nist
+
     sim_csvs = {"Air (cal.)": os.path.join(out_dir, f"fig3_{grade}_air.csv")}
     for f in freqs:
         tag = "cal." if abs(f - 1.0) < 1e-9 else "blind"
@@ -274,7 +280,7 @@ def run_fig4_pi_sweep(
     )
     rul_csv = os.path.join(out_dir, "rul_comparison_table.csv")
     df_rul.to_csv(rul_csv, index=False)
-    print("\n--- Pipeline RUL Comparison (API 5L X52, a: 2.0 -> 6.0 mm, dSigma=150 MPa, R=0.5) ---")
+    print("\n--- Pipeline RUL Comparison (36-in API 5L X52, D=914 mm, t=11 mm, p=5.5 MPa, R=0.5, a: 2.5 -> 4.0 mm) ---")
     print(df_rul.to_string(index=False))
     _show_images(f"{fig2_p}.png", f"{fig4_p}.png", f"{fig6_p}.png", width=1400)
     return fit

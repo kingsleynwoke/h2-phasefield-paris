@@ -1,0 +1,5 @@
+# Digitized NIST API 5L X70 experimental fatigue crack growth data (5.5 MPa H2, R = 0.5)
+# Source: Slifka et al. (2018), ASME J. Press. Vessel Technol. / Drexler et al. (2014)
+# Populate rows below (via WebPlotDigitizer) to automatically overlay scatter points on Fig. 3(b).
+# Units: dK [MPa*sqrt(m)], da_dN [mm/cycle]
+condition,dK,da_dN

@@ -722,17 +722,21 @@ def plot_fig3_nist_validation(
         )
 
     if nist_csv and os.path.exists(nist_csv):
-        exp_df = pd.read_csv(nist_csv)
-        for j, (grp, sub) in enumerate(exp_df.groupby("condition")):
-            ax.loglog(
-                sub["dK"], sub["da_dN"],
-                linestyle="none",
-                marker="D",
-                markersize=6.0,
-                color=PALETTE[j % len(PALETTE)],
-                alpha=0.70,
-                label=f"NIST {grp}",
-            )
+        exp_df = pd.read_csv(nist_csv, comment="#")
+        if not exp_df.empty and {"condition", "dK", "da_dN"}.issubset(exp_df.columns):
+            for j, (grp, sub) in enumerate(exp_df.groupby("condition")):
+                ax.loglog(
+                    sub["dK"], sub["da_dN"],
+                    linestyle="none",
+                    marker="D",
+                    markersize=6.2,
+                    markeredgecolor="#111111",
+                    markeredgewidth=0.7,
+                    color=PALETTE[j % len(PALETTE)],
+                    alpha=0.80,
+                    label=f"NIST {grp}",
+                    zorder=5,
+                )
 
     dK_min = min(all_dK) * 0.88 if all_dK else 8.0
     dK_max = max(all_dK) * 1.15 if all_dK else 35.0

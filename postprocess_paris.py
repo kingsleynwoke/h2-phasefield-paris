@@ -336,26 +336,38 @@ def asme_b3112_upper_bound_dadN(dK_MPa_sqrtm: np.ndarray, R_ratio: float = 0.5) 
 
 def compute_rul_comparison_table(
     fit: dict,
-    a_i_mm: float = 2.0,
-    a_c_mm: float = 6.0,
-    delta_sigma_MPa: float = 150.0,
+    a_i_mm: float = 2.5,
+    a_c_mm: float = 4.0,
+    pipe_D_mm: float = 914.0,
+    pipe_t_mm: float = 11.0,
+    p_max_MPa: float = 5.5,
     R_ratio: float = 0.5,
     D_L_mm2_s: float = 1.27e-2,
     sigma_y0_MPa: float = 380.0,
-    Y_geom: float = 1.12,
-    freqs_Hz=(10.0, 1.0, 0.1, 0.01, 1.157e-5),
+    regimes=(
+        ("Compressor pulsation", 1.0),
+        ("Fast operational swings", 0.1),
+        ("Intraday line-pack", 0.01),
+        ("Daily demand swings", 1.1574e-5),
+    ),
     n_quad: int = 400,
 ) -> pd.DataFrame:
     """
     Integrate pipeline Remaining Useful Life (RUL) N = int_{a_i}^{a_c} da / (da/dN)
-    for an axial surface flaw (a_i -> a_c under hoop stress range delta_sigma_MPa, R = 0.5)
-    comparing:
-      - API 5L Air baseline (N_air)
-      - ASME BPVC Sec. VIII Div. 3 Code Case 2938 / B31.12 (N_asme, frequency-blind)
-      - Physics-derived Modified Paris' Law (N_mod_paris, frequency-dependent via local Pi(a, f))
+    for an axial surface flaw (a_i -> a_c) in a 36-inch API 5L X52 transmission pipe
+    (D = 914 mm, t = 11.0 mm, p_max = 5.5 MPa => sigma_max = 228.5 MPa = 0.60 SMYS,
+    R = 0.5 => delta_sigma = 114.25 MPa) using the finite-thickness ASME FFS-1 /
+    Tada axial surface-crack geometry factor Y(a/t), keeping Delta K strictly inside
+    the validated C(T) window [14.6, 24.6] MPa*sqrt(m).
+    Compares API 5L Air, ASME B31.12 / Code Case 2938, and the Modified Paris' Law.
     """
+    sigma_max = p_max_MPa * pipe_D_mm / (2.0 * pipe_t_mm)
+    delta_sigma_MPa = (1.0 - R_ratio) * sigma_max
+
     a_grid = np.linspace(a_i_mm, a_c_mm, n_quad)
-    dK_grid = Y_geom * delta_sigma_MPa * np.sqrt(np.pi * (a_grid * 1e-3))
+    xi = a_grid / pipe_t_mm
+    Y_grid = 1.12 - 0.231 * xi + 10.55 * (xi ** 2) - 21.72 * (xi ** 3) + 30.39 * (xi ** 4)
+    dK_grid = Y_grid * delta_sigma_MPa * np.sqrt(np.pi * (a_grid * 1e-3))
     r_p_grid = np.maximum(
         (1.0 / (3.0 * np.pi)) * ((dK_grid * np.sqrt(1000.0)) / (2.0 * sigma_y0_MPa)) ** 2,
         1e-6,
@@ -368,11 +380,12 @@ def compute_rul_comparison_table(
     N_asme = float(_trapz(1.0 / rate_asme, a_grid))
 
     rows = []
-    for f in freqs_Hz:
+    for regime_name, f in regimes:
         Pi_grid = D_L_mm2_s / (float(f) * (r_p_grid ** 2))
         rate_mod = eval_modified_paris_dadN(dK_grid, Pi_grid, fit)
         N_mod = float(_trapz(1.0 / rate_mod, a_grid))
         rows.append({
+            "regime": regime_name,
             "freq_Hz": float(f),
             "Pi_median": float(np.median(Pi_grid)),
             "dK_range_MPa_sqrtm": f"{dK_grid[0]:.1f}-{dK_grid[-1]:.1f}",
