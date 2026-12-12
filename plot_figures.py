@@ -39,16 +39,18 @@ from postprocess_paris import (
     asme_b3112_upper_bound_dadN,
 )
 
-# Colorblind-safe scientific palette (Okabe-Ito / Paul Tol inspired)
+# Colorblind-safe scientific palette (8 distinct hues — Okabe-Ito / Paul Tol inspired)
 PALETTE = [
     "#0072B2",  # Deep scientific blue
     "#D55E00",  # Vermilion
     "#009E73",  # Bluish green
     "#CC79A7",  # Reddish purple
     "#E69F00",  # Amber
-    "#333333",  # Charcoal
+    "#56B4E9",  # Sky blue
+    "#8C564B",  # Warm brown
+    "#222222",  # Charcoal
 ]
-MARKERS = ["o", "s", "^", "D", "v", "P"]
+MARKERS = ["o", "s", "^", "D", "v", "P", "X", "*"]
 
 
 def apply_pub_style():
@@ -518,13 +520,15 @@ def plot_fig2_multifield_contours(
     intact_ep = []
     for _, coords, _, fdict in loaded:
         mask = _crop_mask(coords, eff_xlim, eff_ylim)
-        d_arr = fdict["d_phase_field"][time_index][1] if "d_phase_field" in fdict and fdict["d_phase_field"] else None
+        def _tidx(series):
+            return min(time_index, len(series) - 1) if time_index >= 0 else time_index
+        d_arr = fdict["d_phase_field"][_tidx(fdict["d_phase_field"])][1] if "d_phase_field" in fdict and fdict["d_phase_field"] else None
         imask = mask & (d_arr < 0.35) if d_arr is not None else mask
         if "eq_plastic_strain" in fdict and fdict["eq_plastic_strain"]:
-            intact_ep.append(fdict["eq_plastic_strain"][time_index][1][imask])
+            intact_ep.append(fdict["eq_plastic_strain"][_tidx(fdict["eq_plastic_strain"])][1][imask])
         for fname in field_names:
             if fname in fdict and fdict[fname]:
-                cropped_arrays[fname].append(fdict[fname][time_index][1][mask])
+                cropped_arrays[fname].append(fdict[fname][_tidx(fdict[fname])][1][mask])
     col_limits = _compute_field_limits(field_names, cropped_arrays, intact_ep_arrays=intact_ep)
 
     fig_w, fig_h, margins, cbar_h, cbar_gap = _layout_contour_grid(n_rows, n_cols, eff_xlim, eff_ylim)
@@ -540,8 +544,9 @@ def plot_fig2_multifield_contours(
             vmin, vmax = col_limits[fname]
             gamma = meta.get("gamma", 1.0)
             if fname in fdict and fdict[fname]:
+                ti = min(time_index, len(fdict[fname]) - 1) if time_index >= 0 else time_index
                 mappables[c] = _render_gouraud_cell(
-                    ax, triang, fdict[fname][time_index][1], meta["cmap"], vmin, vmax, gamma, eff_xlim, eff_ylim
+                    ax, triang, fdict[fname][ti][1], meta["cmap"], vmin, vmax, gamma, eff_xlim, eff_ylim
                 )
             _panel_label(ax, f"({chr(ord('a') + panel_idx)})", x=0.06, y=0.92, fontsize=13.0)
             panel_idx += 1
@@ -737,20 +742,23 @@ def plot_fig3_nist_validation(
 def plot_fig4_regime_map(
     sweep_csvs: list,
     air_csv: str,
-    dK_eval: float = 15.0,
+    dK_eval: float = 18.0,
     sweep_labels: list = None,
+    primary_label: str = None,
+    extra_grade_sweeps: dict = None,
     out_prefix: str = "figures/fig4_regime_map",
 ):
     """
     Double-column 2-panel figure:
-      (a) Universal collapse of normalized acceleration vs. Pi = D_L / (f * l_p^2)
-      (b) Crack-length a(N) trajectories across regimes with peak H2 inset
+      (a) Universal collapse of normalized acceleration vs. Pi(Delta K_0) = D_L / (f * r_p^2)
+          with optional multi-grade overlay (e.g., API 5L X52 + blind X70).
+      (b) Crack-length a(N) trajectories across frequencies with 8-color palette & peak H2 inset.
     """
     apply_pub_style()
-    air_res = extract_paris_curve(air_csv)
+    air_res = extract_paris_curve(air_csv, dK_pivot=dK_eval)
     rate_air = air_res["C"] * (dK_eval ** air_res["m"])
 
-    sweep_res = [extract_paris_curve(p) for p in sweep_csvs]
+    sweep_res = [extract_paris_curve(p, dK_pivot=dK_eval) for p in sweep_csvs]
     order = np.argsort([r["Pi"] for r in sweep_res])
     sweep_csvs = [sweep_csvs[i] for i in order]
     sweep_res = [sweep_res[i] for i in order]
@@ -760,45 +768,85 @@ def plot_fig4_regime_map(
     Pis = np.array([r["Pi"] for r in sweep_res])
     accels = np.array([(r["C"] * (dK_eval ** r["m"])) / rate_air for r in sweep_res])
 
+    extra_series = []
+    all_pis = [Pis]
+    all_acc = [accels]
+    if extra_grade_sweeps:
+        for glbl, (g_air, g_csvs) in extra_grade_sweeps.items():
+            if not (g_air and os.path.exists(g_air)):
+                continue
+            valid_g = [p for p in g_csvs if os.path.exists(p)]
+            if not valid_g:
+                continue
+            ga_r = extract_paris_curve(g_air, dK_pivot=dK_eval)
+            ga_rate = ga_r["C"] * (dK_eval ** ga_r["m"])
+            gs_r = [extract_paris_curve(p, dK_pivot=dK_eval) for p in valid_g]
+            g_ord = np.argsort([r["Pi"] for r in gs_r])
+            g_pis = np.array([gs_r[i]["Pi"] for i in g_ord])
+            g_acc = np.array([(gs_r[i]["C"] * (dK_eval ** gs_r[i]["m"])) / ga_rate for i in g_ord])
+            extra_series.append((glbl, g_pis, g_acc))
+            all_pis.append(g_pis)
+            all_acc.append(g_acc)
+
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(15.5, 5.6))
 
-    # Panel (a): Universal Damkohler master curve
-    xlo = min(float(np.min(Pis)) * 0.4, 1e-3)
-    xhi = max(float(np.max(Pis)) * 2.5, 1e3)
+    # Panel (a): Universal Damkohler master curve (evaluated at common pivot dK_eval)
+    pi_min_all = float(min(np.min(p) for p in all_pis))
+    pi_max_all = float(max(np.max(p) for p in all_pis))
+    acc_min_all = float(min(np.min(a) for a in all_acc))
+    acc_max_all = float(max(np.max(a) for a in all_acc))
+    xlo = min(pi_min_all * 0.35, 1e-2)
+    xhi = max(pi_max_all * 2.8, 1e3)
     ax1.axvspan(xlo, 0.1, color="#DCEAF7", alpha=0.55, label=r"Diffusion-starved ($\Pi \ll 1$)")
     ax1.axvspan(0.1, 10.0, color="#FFF3CD", alpha=0.55, label=r"Transition ($\Pi \sim 1$)")
     ax1.axvspan(10.0, xhi, color="#FADBD8", alpha=0.45, label=r"Saturated ($\Pi \gg 1$)")
     ax1.axhline(1.0, color="#555555", linestyle=":", linewidth=1.4, label="Air baseline")
 
+    p_lbl = primary_label or rf"API 5L X52 ($\Delta K={dK_eval:g}$)"
     ax1.semilogx(
         Pis, accels, color="#111111", marker="o", markerfacecolor="#0072B2",
-        markersize=7.0, linewidth=2.0, label=rf"Phase-field ($\Delta K={dK_eval:g}$)"
+        markersize=7.2, linewidth=2.0, label=p_lbl, zorder=4
     )
+    for idx_e, (glbl, g_pis, g_acc) in enumerate(extra_series):
+        ax1.semilogx(
+            g_pis, g_acc, color="#D55E00", linestyle="none",
+            marker=MARKERS[(idx_e + 3) % len(MARKERS)], markerfacecolor="#D55E00",
+            markeredgecolor="#111111", markeredgewidth=0.9,
+            markersize=8.2, label=glbl, zorder=5
+        )
     ax1.set_xlim(xlo, xhi)
-    ax1.set_ylim(bottom=min(0.85, float(np.min(accels)) * 0.85))
-    ax1.set_xlabel(r"Dimensionless Damköhler number, $\Pi = D_L / (f \ell_p^2)$", fontsize=12.5)
+    ax1.set_ylim(bottom=min(0.85, acc_min_all * 0.85), top=acc_max_all * 1.12)
+    ax1.set_xlabel(r"Dimensionless Damköhler number, $\Pi(\Delta K_0) = D_L / (f r_p^2)$", fontsize=12.5)
     ax1.set_ylabel(r"Acceleration, $(da/dN)_{\mathrm{H}_2} / (da/dN)_{\mathrm{air}}$", fontsize=12.5)
     ax1.grid(True, which="both")
     _enable_minor_ticks(ax1, logx=True, logy=False)
     ax1.tick_params(axis="both", labelsize=12)
-    ax1.legend(loc="upper left", fontsize=10.0, frameon=True)
+    ax1.legend(loc="upper left", fontsize=9.5, frameon=True)
     _panel_label(ax1, "(a)")
 
-    # Panel (b): Crack length evolution + peak c_max inset (native Axes.inset_axes for Matplotlib 3.8+)
-    axins = ax2.inset_axes([0.14, 0.54, 0.42, 0.39])
+    # Panel (b): Crack length evolution + peak c_max inset in clean upper-right headroom
+    a_max_seen = 0.0
+    a_min_seen = np.inf
+    axins = ax2.inset_axes([0.55, 0.56, 0.41, 0.37])
+    axins.set_facecolor("white")
     for i, path in enumerate(sweep_csvs):
         df = pd.read_csv(path)
         lbl = sweep_labels[i] if sweep_labels else rf"$\Pi = {sweep_res[i]['Pi']:.1e}$"
         col = PALETTE[i % len(PALETTE)]
-        ax2.plot(df["cycle"], df["a_mm"], color=col, linewidth=2.0, label=lbl)
+        a_vals = df["a_mm"].values
+        a_max_seen = max(a_max_seen, float(np.max(a_vals)))
+        a_min_seen = min(a_min_seen, float(np.min(a_vals)))
+        ax2.plot(df["cycle"], a_vals, color=col, linewidth=2.0, label=lbl)
         axins.plot(df["cycle"], df["c_max_norm"], color=col, linewidth=1.5)
 
+    a_span = max(a_max_seen - a_min_seen, 1.0)
+    ax2.set_ylim(a_min_seen - 0.04 * a_span, a_max_seen + 0.18 * a_span)
     ax2.set_xlabel(r"Cycle number, $N$", fontsize=12.5)
     ax2.set_ylabel(r"Effective crack length, $a$ [mm]", fontsize=12.5)
     ax2.grid(True)
     _enable_minor_ticks(ax2)
     ax2.tick_params(axis="both", labelsize=12)
-    ax2.legend(loc="lower right", fontsize=10.0, frameon=True)
+    ax2.legend(loc="lower right", ncol=2, fontsize=9.0, frameon=True)
     _panel_label(ax2, "(b)", x=0.02, y=0.96)
 
     axins.set_xlabel(r"$N$", fontsize=9.5, labelpad=2)
@@ -912,9 +960,10 @@ def plot_fig5_hede_help(
 def plot_fig6_modified_paris(
     sweep_csvs: list,
     air_csv: str,
-    dK_pivot: float = 15.0,
+    dK_pivot: float = 18.0,
     R_ratio: float = 0.5,
     calibrate_air_cycle_scale: bool = True,
+    anchor_to_air: bool = True,
     out_prefix: str = "figures/fig6_modified_paris",
 ):
     apply_pub_style()
@@ -930,10 +979,14 @@ def plot_fig6_modified_paris(
             N_scale = fem_air_mid / ref_air_mid
 
     scaled_sweep = [{**r, "C": r["C"] / N_scale} for r in sweep_r]
-    fit = fit_modified_paris_law(scaled_sweep, air_r["C"] / N_scale, air_r["m"], dK_pivot=dK_pivot)
+    fit = fit_modified_paris_law(
+        scaled_sweep, air_r["C"] / N_scale, air_r["m"],
+        dK_pivot=dK_pivot, anchor_to_air=anchor_to_air,
+    )
 
     Pis = np.array([r["Pi"] for r in scaled_sweep])
-    log_Cpivs = [np.log10(r["C"] * (dK_pivot ** r["m"])) for r in scaled_sweep]
+    log_Cpivs = np.array([np.log10(r["C"] * (dK_pivot ** r["m"])) for r in scaled_sweep])
+    m_vals = np.array([r["m"] for r in scaled_sweep])
     Pi_grid = np.logspace(np.log10(min(Pis) * 0.4), np.log10(max(Pis) * 2.5), 250)
 
     log_Cpiv_air = fit["log10_C_piv_air"]
@@ -949,13 +1002,17 @@ def plot_fig6_modified_paris(
     # Panel (a): Pivoted log10 C_piv(Pi) at Delta K_0
     ax1.axhline(log_Cpiv_air, color="#777777", linestyle=":", linewidth=1.4, label="Air baseline")
     if abs(log_Cpiv_lo - log_Cpiv_air) > 0.05:
-        ax1.axhline(log_Cpiv_lo, color="#56B4E9", linestyle=":", linewidth=1.3, label=r"Bulk-charged ($\Pi \to 0$)")
+        ax1.axhline(log_Cpiv_lo, color="#56B4E9", linestyle=":", linewidth=1.3, label=r"High-$f$ limit ($\Pi \to 0$)")
     ax1.axhline(log_Cpiv_lo + dC_sat, color="#777777", linestyle="--", linewidth=1.3, label=r"Saturated ($\Pi \to \infty$)")
     ax1.axvline(Pi_c_C, color="#009E73", linestyle="-.", linewidth=1.3, alpha=0.8)
     ax1.semilogx(Pis, log_Cpivs, "o", color="#111111", markersize=7.0, label="Phase-field FEM")
-    ax1.semilogx(Pi_grid, sigmoid_paris(Pi_grid, log_Cpiv_lo, *fit["C_sigmoid_params"]),
-                 color="#D55E00", linewidth=2.2, label=rf"Modified Paris ($R^2={r2_C:.3f}$)")
-    ax1.set_xlabel(r"Dimensionless number, $\Pi = D_L / (f \ell_p^2)$", fontsize=12.5)
+    c_curve = sigmoid_paris(Pi_grid, log_Cpiv_lo, *fit["C_sigmoid_params"])
+    ax1.semilogx(Pi_grid, c_curve, color="#D55E00", linewidth=2.2, label=rf"Modified Paris ($R^2={r2_C:.3f}$)")
+    c_lo = min(float(np.min(log_Cpivs)), log_Cpiv_air, float(np.min(c_curve)))
+    c_hi = max(float(np.max(log_Cpivs)), log_Cpiv_lo + dC_sat, float(np.max(c_curve)))
+    c_pad = max(0.10 * (c_hi - c_lo), 0.08)
+    ax1.set_ylim(c_lo - c_pad, c_hi + c_pad)
+    ax1.set_xlabel(r"Dimensionless number, $\Pi(\Delta K_0) = D_L / (f r_p^2)$", fontsize=12.5)
     ax1.set_ylabel(rf"$\log_{{10}} C_{{\mathrm{{piv}}}}(\Pi)\ [\mathrm{{mm/cyc\ at\ }}\Delta K_0={dK_pivot:g}]$", fontsize=12.0)
     ax1.grid(True, which="both")
     _enable_minor_ticks(ax1, logx=True, logy=False)
@@ -967,10 +1024,14 @@ def plot_fig6_modified_paris(
     ax2.axhline(fit["m_air"], color="#777777", linestyle=":", linewidth=1.4, label="Air baseline")
     ax2.axhline(m_lo + dm_sat, color="#777777", linestyle="--", linewidth=1.3, label=r"Saturated ($\Pi \to \infty$)")
     ax2.axvline(Pi_c_m, color="#009E73", linestyle="-.", linewidth=1.3, alpha=0.8)
-    ax2.semilogx(Pis, [r["m"] for r in scaled_sweep], "s", color="#111111", markersize=7.0, label="Phase-field FEM")
-    ax2.semilogx(Pi_grid, sigmoid_paris(Pi_grid, m_lo, *fit["m_sigmoid_params"]),
-                 color="#0072B2", linewidth=2.2, label=rf"Modified Paris ($R^2={r2_m:.3f}$)")
-    ax2.set_xlabel(r"Dimensionless number, $\Pi = D_L / (f \ell_p^2)$", fontsize=12.5)
+    ax2.semilogx(Pis, m_vals, "s", color="#111111", markersize=7.0, label="Phase-field FEM")
+    m_curve = sigmoid_paris(Pi_grid, m_lo, *fit["m_sigmoid_params"])
+    ax2.semilogx(Pi_grid, m_curve, color="#0072B2", linewidth=2.2, label=rf"Modified Paris ($R^2={r2_m:.3f}$)")
+    m_min_v = min(float(np.min(m_vals)), fit["m_air"], float(np.min(m_curve)))
+    m_max_v = max(float(np.max(m_vals)), fit["m_air"], float(np.max(m_curve)))
+    m_pad = max(0.14 * (m_max_v - m_min_v), 0.15)
+    ax2.set_ylim(max(0.0, m_min_v - m_pad), m_max_v + m_pad)
+    ax2.set_xlabel(r"Dimensionless number, $\Pi(\Delta K_0) = D_L / (f r_p^2)$", fontsize=12.5)
     ax2.set_ylabel(r"Paris exponent, $m_{\mathrm{eff}}(\Pi)$", fontsize=12.5)
     ax2.grid(True, which="both")
     _enable_minor_ticks(ax2, logx=True, logy=False)

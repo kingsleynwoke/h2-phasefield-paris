@@ -185,57 +185,89 @@ def run_fig3_nist_validation(
 def run_fig4_pi_sweep(
     out_dir: str = "outputs",
     resume: bool = True,
-    u_max: float = 0.018,
+    W: float = 25.4,
+    a0: float = 6.35,
+    u_max: float = 0.0210,
     u_max_air: float = None,
-    alpha_T_val: float = 0.25,
-    n_cycles: int = 18,
+    alpha_T_val: float = 0.30,
+    n_cycles: int = 20,
+    n_cycles_air: int = 45,
     steps_per_cycle: int = 16,
-    xlim=None,
-    ylim=None,
+    dK_eval: float = 18.0,
+    xlim=(5.2, 14.2),
+    ylim=(-2.5, 2.5),
 ):
-    """Study 3 (Figs. 2, 4 & 6): 7-frequency sweep spanning Pi in [1e-2, 3e2] + 600 DPI figures."""
-    u_max, alpha_T_val = _sanitize_sent_load(u_max, alpha_T_val)
+    """
+    Study 3 (Figs. 2, 4 & 6): 7-frequency ASTM E647 C(T) constant-Delta-P sweep
+    spanning 5 decades of Pi(Delta K_0=18) in [0.036, 3600] + 600 DPI figures.
+    Reuses finished Study 2a X52 checkpoints (Air, 1.0, 0.1, 0.01 Hz) automatically,
+    running only 4 new frequencies (100, 10, 3, 0.001 Hz), and overlays finished
+    Study 2b X70 data on Fig. 4(a) to demonstrate multi-grade Pi collapse.
+    """
     if u_max_air is None:
         u_max_air = round(1.22 * u_max, 4)
     os.makedirs(out_dir, exist_ok=True)
-    domain = build_sent_mesh(lc_fine=0.05 / 2.0, band_half_y=0.16, x_fine_max=11.0)
-    cfg_air = get_steel_preset("X52", mode="ep_hede_help")
+    H = 1.2 * W
+    cfg = get_steel_preset("X52", mode="ep_hede_help")
+    domain = build_ct_mesh(W=W, a0=a0, lc_fine=cfg.ell / 2.0, band_half_y=0.16)
+
+    # Air baseline (auto-skips in <1s when Study 2a X52 checkpoint exists)
+    air_csv = os.path.join(out_dir, "fig3_X52_air.csv")
     run_h2_fatigue(
-        domain, cfg_air, specimen="SENT", p_H2_MPa=0.0, freq_Hz=1.0,
-        u_max=u_max_air, n_cycles=max(n_cycles, 22), steps_per_cycle=steps_per_cycle,
-        csv_out=os.path.join(out_dir, "fig4_X52_air.csv"),
-        xdmf_out=os.path.join(out_dir, "fig2_fields_air.xdmf"),
+        domain, cfg, specimen="CT", p_H2_MPa=0.0, freq_Hz=1.0,
+        u_max=u_max_air, R_ratio=0.5, n_cycles=max(n_cycles, n_cycles_air), steps_per_cycle=steps_per_cycle,
+        W=W, H=H, a0=a0,
+        csv_out=air_csv,
+        xdmf_out=os.path.join(out_dir, "fig3_X52_air.xdmf"),
         save_every_cycles=3,
         resume=resume, alpha_T_val=alpha_T_val,
     )
-    freqs = [100.0, 30.0, 10.0, 3.0, 1.0, 0.1, 0.01]
+
+    # 7-frequency C(T) sweep: 1.0, 0.1, 0.01 Hz auto-skip from Study 2a; only 100, 10, 3, 0.001 Hz run
+    freqs = [100.0, 10.0, 3.0, 1.0, 0.1, 0.01, 0.001]
     for freq in freqs:
-        cfg = get_steel_preset("X52", mode="ep_hede_help")
         run_h2_fatigue(
-            domain, cfg, specimen="SENT", p_H2_MPa=5.5, freq_Hz=freq,
-            u_max=u_max, n_cycles=n_cycles, steps_per_cycle=steps_per_cycle,
-            csv_out=os.path.join(out_dir, f"fig4_X52_f{freq}Hz.csv"),
-            xdmf_out=os.path.join(out_dir, f"fig2_fields_f{freq}Hz.xdmf"),
+            domain, cfg, specimen="CT", p_H2_MPa=5.5, freq_Hz=freq,
+            u_max=u_max, R_ratio=0.5, n_cycles=n_cycles, steps_per_cycle=steps_per_cycle,
+            W=W, H=H, a0=a0,
+            csv_out=os.path.join(out_dir, f"fig3_X52_5.5MPa_{freq}Hz.csv"),
+            xdmf_out=os.path.join(out_dir, f"fig3_X52_5.5MPa_{freq}Hz.xdmf"),
             save_every_cycles=3,
             resume=resume, alpha_T_val=alpha_T_val,
         )
 
-    air_csv = os.path.join(out_dir, "fig4_X52_air.csv")
-    sweep_csvs = [os.path.join(out_dir, f"fig4_X52_f{f}Hz.csv") for f in freqs]
+    sweep_csvs = [os.path.join(out_dir, f"fig3_X52_5.5MPa_{f}Hz.csv") for f in freqs]
     sweep_labels = [rf"$f = {f:g}$ Hz" for f in freqs]
 
+    # Overlay finished Study 2b X70 C(T) runs automatically if present on Drive
+    extra_grades = {}
+    x70_air = os.path.join(out_dir, "fig3_X70_air.csv")
+    x70_csvs = [os.path.join(out_dir, f"fig3_X70_5.5MPa_{f}Hz.csv") for f in [1.0, 0.1, 0.01]]
+    if os.path.exists(x70_air) and all(os.path.exists(p) for p in x70_csvs):
+        extra_grades[rf"API 5L X70 (blind, $\Delta K={dK_eval:g}$)"] = (x70_air, x70_csvs)
+
+    # Fig. 2: Matched Cycle 12 (snapshot index 3 at save_every_cycles=3) on constant-Delta-P C(T)
     regime_xdmfs = {
-        r"Diffusion-starved ($\Pi \ll 1$)": os.path.join(out_dir, "fig2_fields_f100.0Hz.xdmf"),
-        r"Transition ($\Pi \sim 1$)":       os.path.join(out_dir, "fig2_fields_f3.0Hz.xdmf"),
-        r"Saturated ($\Pi \gg 1$)":         os.path.join(out_dir, "fig2_fields_f0.01Hz.xdmf"),
+        r"Diffusion-starved ($\Pi \ll 1$)": os.path.join(out_dir, "fig3_X52_5.5MPa_100.0Hz.xdmf"),
+        r"Transition ($\Pi \sim 1$)":       os.path.join(out_dir, "fig3_X52_5.5MPa_3.0Hz.xdmf"),
+        r"Saturated ($\Pi \gg 1$)":         os.path.join(out_dir, "fig3_X52_5.5MPa_0.01Hz.xdmf"),
     }
     fig2_p = os.path.join(out_dir, "figures", "fig2_multifield_regimes")
     fig4_p = os.path.join(out_dir, "figures", "fig4_regime_map")
     fig6_p = os.path.join(out_dir, "figures", "fig6_modified_paris")
 
-    plot_figures.plot_fig2_multifield_contours(regime_xdmfs, xlim=xlim, ylim=ylim, out_prefix=fig2_p)
-    plot_figures.plot_fig4_regime_map(sweep_csvs, air_csv, dK_eval=18.0, sweep_labels=sweep_labels, out_prefix=fig4_p)
-    fit = plot_figures.plot_fig6_modified_paris(sweep_csvs, air_csv, dK_pivot=18.0, out_prefix=fig6_p)
+    plot_figures.plot_fig2_multifield_contours(
+        regime_xdmfs, xlim=xlim, ylim=ylim, time_index=3, out_prefix=fig2_p
+    )
+    plot_figures.plot_fig4_regime_map(
+        sweep_csvs, air_csv, dK_eval=dK_eval, sweep_labels=sweep_labels,
+        primary_label=rf"API 5L X52 ($\Delta K={dK_eval:g}$)",
+        extra_grade_sweeps=extra_grades or None,
+        out_prefix=fig4_p,
+    )
+    fit = plot_figures.plot_fig6_modified_paris(
+        sweep_csvs, air_csv, dK_pivot=dK_eval, anchor_to_air=True, out_prefix=fig6_p
+    )
     print("Modified Paris fit:", json.dumps(fit, indent=2))
     _show_images(f"{fig2_p}.png", f"{fig4_p}.png", f"{fig6_p}.png", width=1400)
     return fit
