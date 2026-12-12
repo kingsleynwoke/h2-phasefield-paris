@@ -24,6 +24,7 @@ import pandas as pd
 import matplotlib.pyplot as plt
 import matplotlib.tri as mtri
 from matplotlib.colors import Normalize, PowerNorm
+from matplotlib.patches import Rectangle
 from matplotlib.ticker import AutoMinorLocator, LogLocator, NullFormatter, ScalarFormatter
 from mpl_toolkits.axes_grid1 import make_axes_locatable
 from mpl_toolkits.axes_grid1.inset_locator import inset_axes, mark_inset
@@ -349,17 +350,20 @@ def _format_cbar_ticks(vmin: float, vmax: float, gamma: float = 1.0, n_ticks: in
 
 def _padded_limits(coords, xlim, ylim, pad_x_frac: float = 0.05, pad_y_frac: float = 0.06):
     """
-    Return plotting limits. When xlim/ylim are None (full uncropped specimen),
-    add clean white border padding around all 4 outer mesh edges so the mesh
-    silhouette and V-notch opening sit cleanly inside the axis frame ticks.
+    Return padded axis limits (eff_xlim, eff_ylim) and optional data clip box (clip_xlim, clip_ylim).
+    Always adds clean white border padding around all 4 edges (both full-domain and zoomed crops)
+    so the mesh silhouette and V-notch opening sit cleanly inside the axis frame ticks.
     """
     x0, x1 = float(coords[:, 0].min()), float(coords[:, 0].max())
     y0, y1 = float(coords[:, 1].min()), float(coords[:, 1].max())
-    dx = max(x1 - x0, 1e-9)
-    dy = max(y1 - y0, 1e-9)
-    eff_xlim = xlim if xlim is not None else (x0 - pad_x_frac * dx, x1 + pad_x_frac * dx)
-    eff_ylim = ylim if ylim is not None else (y0 - pad_y_frac * dy, y1 + pad_y_frac * dy)
-    return eff_xlim, eff_ylim
+    bx0, bx1 = xlim if xlim is not None else (x0, x1)
+    by0, by1 = ylim if ylim is not None else (y0, y1)
+    dx = max(bx1 - bx0, 1e-9)
+    dy = max(by1 - by0, 1e-9)
+    eff_xlim = (bx0 - pad_x_frac * dx, bx1 + pad_x_frac * dx)
+    eff_ylim = (by0 - pad_y_frac * dy, by1 + pad_y_frac * dy)
+    clip_box = ((bx0, bx1), (by0, by1)) if (xlim is not None or ylim is not None) else None
+    return eff_xlim, eff_ylim, clip_box
 
 
 def _layout_contour_grid(n_rows: int, n_cols: int, xlim, ylim, fig_w: float = 22.0):
@@ -418,10 +422,13 @@ def _add_top_colorbars(fig, axes, field_names, mappables, col_limits, cbar_h, cb
         cb.outline.set_linewidth(1.0)
 
 
-def _render_gouraud_cell(ax, triang, arr, cmap: str, vmin: float, vmax: float, gamma: float, xlim, ylim):
+def _render_gouraud_cell(ax, triang, arr, cmap: str, vmin: float, vmax: float, gamma: float, xlim, ylim, clip_box=None):
     arr_clip = np.clip(arr, vmin, vmax)
     norm = PowerNorm(gamma=gamma, vmin=vmin, vmax=vmax) if gamma != 1.0 else Normalize(vmin=vmin, vmax=vmax)
     im = ax.tripcolor(triang, arr_clip, shading="gouraud", cmap=cmap, norm=norm, rasterized=True)
+    if clip_box is not None:
+        (cx0, cx1), (cy0, cy1) = clip_box
+        im.set_clip_path(Rectangle((cx0, cy0), cx1 - cx0, cy1 - cy0, transform=ax.transData))
     ax.set_aspect("equal")
     ax.set_xlim(*xlim)
     ax.set_ylim(*ylim)
@@ -442,8 +449,9 @@ def plot_fig2_four_fields_2x2(
     """Spacious 2x2 figure displaying all 4 coupled fields at a single snapshot with top colorbars."""
     apply_pub_style()
     coords, tris, fdict = load_xdmf_fields(xdmf_path)
-    eff_xlim, eff_ylim = _padded_limits(coords, xlim, ylim)
-    mask = _crop_mask(coords, eff_xlim, eff_ylim)
+    eff_xlim, eff_ylim, clip_box = _padded_limits(coords, xlim, ylim)
+    mask_xlim, mask_ylim = clip_box if clip_box is not None else (eff_xlim, eff_ylim)
+    mask = _crop_mask(coords, mask_xlim, mask_ylim)
 
     d_arr = fdict["d_phase_field"][time_index][1] if "d_phase_field" in fdict else None
     intact_mask = mask & (d_arr < 0.35) if d_arr is not None else mask
@@ -468,7 +476,7 @@ def plot_fig2_four_fields_2x2(
         vmin, vmax = col_limits[fname]
         gamma = meta.get("gamma", 1.0)
         _, arr = fdict[fname][time_index]
-        im = _render_gouraud_cell(ax, triang, arr, meta["cmap"], vmin, vmax, gamma, eff_xlim, eff_ylim)
+        im = _render_gouraud_cell(ax, triang, arr, meta["cmap"], vmin, vmax, gamma, eff_xlim, eff_ylim, clip_box=clip_box)
         _panel_label(ax, f"({chr(ord('a') + idx)})", x=0.06, y=0.92, fontsize=13.0)
         if c == 0:
             ax.set_ylabel(r"$y$ [mm]", fontsize=13.5)
@@ -514,12 +522,13 @@ def plot_fig2_multifield_contours(
     n_rows = len(loaded)
     n_cols = len(field_names)
     coords0 = loaded[0][1]
-    eff_xlim, eff_ylim = _padded_limits(coords0, xlim, ylim)
+    eff_xlim, eff_ylim, clip_box = _padded_limits(coords0, xlim, ylim)
+    mask_xlim, mask_ylim = clip_box if clip_box is not None else (eff_xlim, eff_ylim)
 
     cropped_arrays = {fname: [] for fname in field_names}
     intact_ep = []
     for _, coords, _, fdict in loaded:
-        mask = _crop_mask(coords, eff_xlim, eff_ylim)
+        mask = _crop_mask(coords, mask_xlim, mask_ylim)
         def _tidx(series):
             return min(time_index, len(series) - 1) if time_index >= 0 else time_index
         d_arr = fdict["d_phase_field"][_tidx(fdict["d_phase_field"])][1] if "d_phase_field" in fdict and fdict["d_phase_field"] else None
@@ -546,7 +555,7 @@ def plot_fig2_multifield_contours(
             if fname in fdict and fdict[fname]:
                 ti = min(time_index, len(fdict[fname]) - 1) if time_index >= 0 else time_index
                 mappables[c] = _render_gouraud_cell(
-                    ax, triang, fdict[fname][ti][1], meta["cmap"], vmin, vmax, gamma, eff_xlim, eff_ylim
+                    ax, triang, fdict[fname][ti][1], meta["cmap"], vmin, vmax, gamma, eff_xlim, eff_ylim, clip_box=clip_box
                 )
             _panel_label(ax, f"({chr(ord('a') + panel_idx)})", x=0.06, y=0.92, fontsize=13.0)
             panel_idx += 1
@@ -585,8 +594,9 @@ def plot_fig2_temporal_evolution(
 
     n_rows = len(time_indices)
     n_cols = len(field_names)
-    eff_xlim, eff_ylim = _padded_limits(coords, xlim, ylim)
-    mask = _crop_mask(coords, eff_xlim, eff_ylim)
+    eff_xlim, eff_ylim, clip_box = _padded_limits(coords, xlim, ylim)
+    mask_xlim, mask_ylim = clip_box if clip_box is not None else (eff_xlim, eff_ylim)
+    mask = _crop_mask(coords, mask_xlim, mask_ylim)
 
     cropped_arrays = {
         fname: [fdict[fname][idx][1][mask] for idx in time_indices if fname in fdict and idx < len(fdict[fname])]
@@ -615,7 +625,7 @@ def plot_fig2_temporal_evolution(
             vmin, vmax = col_limits[fname]
             gamma = meta.get("gamma", 1.0)
             mappables[c] = _render_gouraud_cell(
-                ax, triang, fdict[fname][tidx][1], meta["cmap"], vmin, vmax, gamma, eff_xlim, eff_ylim
+                ax, triang, fdict[fname][tidx][1], meta["cmap"], vmin, vmax, gamma, eff_xlim, eff_ylim, clip_box=clip_box
             )
             _panel_label(ax, f"({chr(ord('a') + panel_idx)})", x=0.06, y=0.92, fontsize=13.0)
             panel_idx += 1
