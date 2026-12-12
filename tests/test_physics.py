@@ -14,8 +14,12 @@ from postprocess_paris import (
     _astm_e647_dadN,
     asme_b3112_upper_bound_dadN,
     nist_air_baseline_dadN,
+    eval_rate_at_dK,
+    m_eff_chain_rule,
     fit_modified_paris_law,
+    eval_modified_paris_dadN,
     decompose_hede_help,
+    compute_rul_comparison_table,
 )
 
 
@@ -100,6 +104,59 @@ def test_modified_paris_and_decomposition():
         {"C": 1e-8, "m": 3.0}, {"C": 1.8e-7, "m": 3.5}, {"C": 2.5e-7, "m": 3.6}, 15.0
     )
     assert abs(d["HEDE_percent"] + d["HELP_percent"] - 100.0) < 1e-9
+    assert d["HELP_rate_change_pct"] > 0.0
+
+    # Signed HELP shielding case (matching C(T) J2 plasticity ablation)
+    d_sh = decompose_hede_help(
+        {"C": 1e-8, "m": 2.0}, {"C": 1.56e-7, "m": 2.0}, {"C": 1.07e-7, "m": 2.0}, 15.0
+    )
+    assert d_sh["HEDE_percent"] > 100.0 and d_sh["HELP_percent"] < 0.0
+    assert abs(d_sh["HEDE_percent"] + d_sh["HELP_percent"] - 100.0) < 1e-9
+    assert d_sh["HELP_rate_change_pct"] < -20.0
+
+
+def test_narrow_span_chain_rule_and_rul_table():
+    # Narrow-span high-frequency run must avoid slope-extrapolation blow-up
+    r_narrow = {"C": 1e-10, "m": 5.0, "dK_mid": 15.3, "dK_span": 0.51}
+    raw_extrap = r_narrow["C"] * (18.0 ** r_narrow["m"])
+    guarded = eval_rate_at_dK(r_narrow, 18.0, fallback_m=1.94, min_dK_span=1.0)
+    assert guarded < 0.7 * raw_extrap
+
+    # Chain-rule U-shaped m_eff(Pi) transition trough (real C(T) X52 regime)
+    dK0 = 18.0
+    m_air = 1.94
+    C_piv_air = 7.75e-5
+    C_air = C_piv_air / (dK0 ** m_air)
+    dC_true, Pic_true, k_true = 1.13, 2.2, 0.45
+    dm_true, n_eff_true = 0.21, 1.98
+    pis = [0.036, 0.36, 1.20, 3.60, 36.0, 360.0, 3600.0]
+    ct_sweep = []
+    for i, pi in enumerate(pis):
+        s = (pi ** k_true) / (pi ** k_true + Pic_true ** k_true)
+        c_piv = 10.0 ** (np.log10(C_piv_air) + dC_true * s)
+        m_val = 5.02 if i == 0 else float(m_eff_chain_rule(pi, m_air, dm_true, n_eff_true, dC_true, Pic_true, k_true))
+        if i == 0:
+            # Narrow span at dK_mid=15.3 with true rate scaled by m_air
+            rate_mid = c_piv * ((15.3 / dK0) ** m_air)
+            C_i = rate_mid / (15.3 ** m_val)
+            ct_sweep.append({"Pi": pi, "C": C_i, "m": m_val, "dK_mid": 15.3, "dK_span": 0.51})
+        else:
+            ct_sweep.append({"Pi": pi, "C": c_piv / (dK0 ** m_val), "m": m_val, "dK_mid": 18.0, "dK_span": 4.5})
+
+    fit = fit_modified_paris_law(ct_sweep, C_air, m_air, dK_pivot=dK0, anchor_to_air=True)
+    assert fit["m_model"] == "chain_rule"
+    assert fit["r2_C"] > 0.995
+    assert fit["r2_m"] > 0.99
+    assert not fit["m_wide_mask"][0] and all(fit["m_wide_mask"][1:])
+
+    # Modified Paris evaluator + Pipeline RUL comparison table
+    df_rul = compute_rul_comparison_table(fit)
+    assert len(df_rul) == 5
+    # Slower frequency (higher Pi) must yield strictly shorter RUL
+    n_mod = df_rul["N_mod_paris_cycles"].values
+    assert np.all(np.diff(n_mod) < 0), f"Expected monotonically decreasing RUL with lower freq, got {n_mod}"
+    assert df_rul["life_ratio_vs_ASME"].iloc[0] > df_rul["life_ratio_vs_ASME"].iloc[-1]
+    assert eval_modified_paris_dadN(18.0, 100.0, fit) > eval_modified_paris_dadN(18.0, 0.1, fit)
 
 
 def test_cycle_schedule_and_aitken_acceleration():
@@ -137,5 +194,6 @@ if __name__ == "__main__":
     test_j2_return_isochoric_and_clausius_duhem()
     test_astm_e647_interior_derivative_and_asme_cc2938()
     test_modified_paris_and_decomposition()
+    test_narrow_span_chain_rule_and_rul_table()
     test_cycle_schedule_and_aitken_acceleration()
     print("All physics unit tests PASSED.")

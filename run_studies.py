@@ -269,6 +269,13 @@ def run_fig4_pi_sweep(
         sweep_csvs, air_csv, dK_pivot=dK_eval, anchor_to_air=True, out_prefix=fig6_p
     )
     print("Modified Paris fit:", json.dumps(fit, indent=2))
+    df_rul = postprocess_paris.compute_rul_comparison_table(
+        fit, D_L_mm2_s=cfg.D_L, sigma_y0_MPa=cfg.sigma_y0
+    )
+    rul_csv = os.path.join(out_dir, "rul_comparison_table.csv")
+    df_rul.to_csv(rul_csv, index=False)
+    print("\n--- Pipeline RUL Comparison (API 5L X52, a: 2.0 -> 6.0 mm, dSigma=150 MPa, R=0.5) ---")
+    print(df_rul.to_string(index=False))
     _show_images(f"{fig2_p}.png", f"{fig4_p}.png", f"{fig6_p}.png", width=1400)
     return fit
 

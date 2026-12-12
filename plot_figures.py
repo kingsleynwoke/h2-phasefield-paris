@@ -33,7 +33,9 @@ logging.getLogger("fontTools").setLevel(logging.ERROR)
 
 from postprocess_paris import (
     extract_paris_curve,
+    eval_rate_at_dK,
     sigmoid_paris,
+    m_eff_chain_rule,
     fit_modified_paris_law,
     decompose_hede_help,
     nist_air_baseline_dadN,
@@ -54,16 +56,25 @@ PALETTE = [
 MARKERS = ["o", "s", "^", "D", "v", "P", "X", "*"]
 
 
+_STYLE_CHECKED = False
+
+
 def apply_pub_style():
     """Apply SciencePlots ['science', 'notebook', 'grid'] + 600 DPI embedded-font vector settings."""
-    try:
-        import scienceplots  # noqa: F401
-    except ImportError:
+    global _STYLE_CHECKED
+    if not _STYLE_CHECKED:
+        _STYLE_CHECKED = True
         try:
-            subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "scienceplots"])
             import scienceplots  # noqa: F401
-        except Exception:
-            scienceplots = None
+        except ImportError:
+            try:
+                subprocess.check_call(
+                    [sys.executable, "-m", "pip", "install", "-q", "scienceplots"],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                )
+                import scienceplots  # noqa: F401
+            except Exception:
+                pass
 
     if "science" in plt.style.available:
         styles = ["science", "notebook", "grid"]
@@ -776,7 +787,7 @@ def plot_fig4_regime_map(
         sweep_labels = [sweep_labels[i] for i in order]
 
     Pis = np.array([r["Pi"] for r in sweep_res])
-    accels = np.array([(r["C"] * (dK_eval ** r["m"])) / rate_air for r in sweep_res])
+    accels = np.array([eval_rate_at_dK(r, dK_eval, fallback_m=air_res["m"]) / rate_air for r in sweep_res])
 
     extra_series = []
     all_pis = [Pis]
@@ -793,7 +804,9 @@ def plot_fig4_regime_map(
             gs_r = [extract_paris_curve(p, dK_pivot=dK_eval) for p in valid_g]
             g_ord = np.argsort([r["Pi"] for r in gs_r])
             g_pis = np.array([gs_r[i]["Pi"] for i in g_ord])
-            g_acc = np.array([(gs_r[i]["C"] * (dK_eval ** gs_r[i]["m"])) / ga_rate for i in g_ord])
+            g_acc = np.array(
+                [eval_rate_at_dK(gs_r[i], dK_eval, fallback_m=ga_r["m"]) / ga_rate for i in g_ord]
+            )
             extra_series.append((glbl, g_pis, g_acc))
             all_pis.append(g_pis)
             all_acc.append(g_acc)
@@ -825,20 +838,22 @@ def plot_fig4_regime_map(
             markersize=8.2, label=glbl, zorder=5
         )
     ax1.set_xlim(xlo, xhi)
-    ax1.set_ylim(bottom=min(0.85, acc_min_all * 0.85), top=acc_max_all * 1.12)
+    ax1.set_ylim(bottom=min(0.85, acc_min_all * 0.85), top=acc_max_all * 1.14)
     ax1.set_xlabel(r"Dimensionless Damköhler number, $\Pi(\Delta K_0) = D_L / (f r_p^2)$", fontsize=12.5)
     ax1.set_ylabel(r"Acceleration, $(da/dN)_{\mathrm{H}_2} / (da/dN)_{\mathrm{air}}$", fontsize=12.5)
     ax1.grid(True, which="both")
     _enable_minor_ticks(ax1, logx=True, logy=False)
     ax1.tick_params(axis="both", labelsize=12)
-    ax1.legend(loc="upper left", fontsize=9.5, frameon=True)
-    _panel_label(ax1, "(a)")
+    ax1.legend(loc="upper left", bbox_to_anchor=(0.0, 0.89), fontsize=9.2, frameon=True, framealpha=0.95)
+    _panel_label(ax1, "(a)", x=0.015, y=0.975)
 
-    # Panel (b): Crack length evolution + peak c_max inset in clean upper-right headroom
+    # Panel (b): Crack length evolution + peak c_max inset positioned cleanly right of 0.001 Hz end
     a_max_seen = 0.0
     a_min_seen = np.inf
-    axins = ax2.inset_axes([0.55, 0.56, 0.41, 0.37])
+    axins = ax2.inset_axes([0.63, 0.56, 0.34, 0.37], zorder=6)
     axins.set_facecolor("white")
+    for sp in axins.spines.values():
+        sp.set_linewidth(0.9)
     for i, path in enumerate(sweep_csvs):
         df = pd.read_csv(path)
         lbl = sweep_labels[i] if sweep_labels else rf"$\Pi = {sweep_res[i]['Pi']:.1e}$"
@@ -847,21 +862,27 @@ def plot_fig4_regime_map(
         a_max_seen = max(a_max_seen, float(np.max(a_vals)))
         a_min_seen = min(a_min_seen, float(np.min(a_vals)))
         ax2.plot(df["cycle"], a_vals, color=col, linewidth=2.0, label=lbl)
-        axins.plot(df["cycle"], df["c_max_norm"], color=col, linewidth=1.5)
+        axins.plot(df["cycle"], df["c_max_norm"], color=col, linewidth=1.4)
 
     a_span = max(a_max_seen - a_min_seen, 1.0)
-    ax2.set_ylim(a_min_seen - 0.04 * a_span, a_max_seen + 0.18 * a_span)
+    ax2.set_ylim(a_min_seen - 0.16 * a_span, a_max_seen + 0.18 * a_span)
     ax2.set_xlabel(r"Cycle number, $N$", fontsize=12.5)
     ax2.set_ylabel(r"Effective crack length, $a$ [mm]", fontsize=12.5)
     ax2.grid(True)
     _enable_minor_ticks(ax2)
     ax2.tick_params(axis="both", labelsize=12)
-    ax2.legend(loc="lower right", ncol=2, fontsize=9.0, frameon=True)
+    ax2.legend(
+        loc="lower right", ncol=2, fontsize=8.5, frameon=True, framealpha=0.96,
+        columnspacing=0.9, handlelength=1.6,
+    )
     _panel_label(ax2, "(b)", x=0.02, y=0.96)
 
-    axins.set_xlabel(r"$N$", fontsize=9.5, labelpad=2)
-    axins.set_ylabel(r"$c_{\max}/c_{\mathrm{env}}$", fontsize=9.5, labelpad=2)
-    axins.tick_params(labelsize=8.5, length=3.0, direction="in")
+    axins.set_xlabel(r"$N$", fontsize=9.0, labelpad=1.5)
+    axins.set_ylabel(
+        r"$c_{\max}/c_{\mathrm{env}}$", fontsize=9.0, labelpad=2.5,
+        bbox=dict(facecolor="white", edgecolor="none", alpha=0.88, pad=1.0),
+    )
+    axins.tick_params(labelsize=8.0, length=3.0, direction="in")
     axins.grid(True, alpha=0.3)
 
     fig.subplots_adjust(left=0.075, right=0.985, bottom=0.14, top=0.94, wspace=0.22)
@@ -935,29 +956,53 @@ def plot_fig5_hede_help(
     ax1.legend(loc="lower right", fontsize=10.0, frameon=True)
     _panel_label(ax1, "(a)")
 
-    # Panel (b): Stacked percentage bar decomposition
+    # Panel (b): Signed diverging decomposition when HELP shields, else positive stacked bars
     x = np.arange(len(dK_list))
-    w = 0.56
-    hede_bar = np.clip(hede_pcts, 0.0, 100.0)
-    help_bar = np.clip(help_pcts, 0.0, 100.0)
-    ax2.bar(x, hede_bar, width=w, color="#0072B2", edgecolor="#1A1A1A", linewidth=0.8, label="HEDE contribution")
-    ax2.bar(x, help_bar, width=w, bottom=hede_bar, color="#D55E00", edgecolor="#1A1A1A", linewidth=0.8, label="HELP contribution")
-
-    for xi, hp, lp, af in zip(x, hede_bar, help_bar, accels):
-        if hp >= 12:
-            ax2.text(xi, hp / 2.0, f"{hp:.0f}%", ha="center", va="center", color="white", fontsize=10.5, fontweight="bold")
-        if lp >= 12:
-            ax2.text(xi, hp + lp / 2.0, f"{lp:.0f}%", ha="center", va="center", color="white", fontsize=10.5, fontweight="bold")
-        ax2.text(xi, max(hp + lp, 100.0) + 2.0, rf"$\times${af:.1f}", ha="center", va="bottom", color="#222222", fontsize=10.5, fontweight="bold")
+    w = 0.54
+    has_shielding = any(v < 0.0 for v in help_pcts)
+    if has_shielding:
+        ax2.axhline(0.0, color="#111111", linewidth=1.1, zorder=3)
+        ax2.axhline(100.0, color="#444444", linestyle="--", linewidth=1.3, label=r"Net $\mathrm{H}_2$ accel. (100%)", zorder=3)
+        ax2.bar(
+            x, hede_pcts, width=w, color="#0072B2", edgecolor="#1A1A1A", linewidth=0.8,
+            label="HEDE decohesion driving", zorder=2,
+        )
+        ax2.bar(
+            x, help_pcts, width=w, color="#D55E00", edgecolor="#1A1A1A", linewidth=0.8,
+            label="HELP plastic shielding", zorder=2,
+        )
+        for xi, hp, lp, af in zip(x, hede_pcts, help_pcts, accels):
+            ax2.text(xi, hp * 0.5, f"+{hp:.0f}%", ha="center", va="center", color="white", fontsize=10.5, fontweight="bold", zorder=4)
+            if abs(lp) >= 16.0:
+                ax2.text(xi, lp * 0.5, f"{lp:.0f}%", ha="center", va="center", color="white", fontsize=10.0, fontweight="bold", zorder=4)
+            else:
+                ax2.text(xi, lp - 4.0, f"{lp:.0f}%", ha="center", va="top", color="#D55E00", fontsize=10.0, fontweight="bold", zorder=4)
+            ax2.text(xi, hp + 4.5, rf"$\times${af:.1f}", ha="center", va="bottom", color="#222222", fontsize=10.5, fontweight="bold", zorder=4)
+        y_lo = min(help_pcts) - 22.0
+        y_hi = max(hede_pcts) + 46.0
+        ax2.set_ylim(y_lo, y_hi)
+        ax2.set_ylabel(r"Signed share of net $\mathrm{H}_2$ acceleration [%]", fontsize=12.0)
+        ax2.legend(loc="upper right", ncol=1, fontsize=9.2, frameon=True, framealpha=0.95)
+    else:
+        hede_bar = np.clip(hede_pcts, 0.0, 100.0)
+        help_bar = np.clip(help_pcts, 0.0, 100.0)
+        ax2.bar(x, hede_bar, width=w, color="#0072B2", edgecolor="#1A1A1A", linewidth=0.8, label="HEDE contribution")
+        ax2.bar(x, help_bar, width=w, bottom=hede_bar, color="#D55E00", edgecolor="#1A1A1A", linewidth=0.8, label="HELP contribution")
+        for xi, hp, lp, af in zip(x, hede_bar, help_bar, accels):
+            if hp >= 12:
+                ax2.text(xi, hp / 2.0, f"{hp:.0f}%", ha="center", va="center", color="white", fontsize=10.5, fontweight="bold")
+            if lp >= 12:
+                ax2.text(xi, hp + lp / 2.0, f"{lp:.0f}%", ha="center", va="center", color="white", fontsize=10.5, fontweight="bold")
+            ax2.text(xi, max(hp + lp, 100.0) + 2.0, rf"$\times${af:.1f}", ha="center", va="bottom", color="#222222", fontsize=10.5, fontweight="bold")
+        ax2.set_ylim(0, 118)
+        ax2.set_ylabel(r"Share of $\mathrm{H}_2$ acceleration [%]", fontsize=12.5)
+        ax2.legend(loc="upper right", ncol=2, fontsize=10.0, frameon=True)
 
     ax2.set_xticks(x)
     ax2.set_xticklabels([f"{k:g}" for k in dK_list])
     ax2.set_xlabel(r"$\Delta K\ [\mathrm{MPa}\sqrt{\mathrm{m}}]$", fontsize=12.5)
-    ax2.set_ylabel(r"Share of $\mathrm{H}_2$ acceleration [%]", fontsize=12.5)
-    ax2.set_ylim(0, 118)
     ax2.grid(True, axis="y")
     ax2.tick_params(axis="both", labelsize=12)
-    ax2.legend(loc="upper right", ncol=2, fontsize=10.0, frameon=True)
     _panel_label(ax2, "(b)")
 
     fig.tight_layout()
@@ -995,15 +1040,18 @@ def plot_fig6_modified_paris(
     )
 
     Pis = np.array([r["Pi"] for r in scaled_sweep])
-    log_Cpivs = np.array([np.log10(r["C"] * (dK_pivot ** r["m"])) for r in scaled_sweep])
+    log_Cpivs = np.array(
+        [np.log10(eval_rate_at_dK(r, dK_pivot, fallback_m=air_r["m"])) for r in scaled_sweep],
+        dtype=float,
+    )
     m_vals = np.array([r["m"] for r in scaled_sweep])
+    wide_mask = np.array(fit.get("m_wide_mask", [True] * len(Pis)), dtype=bool)
     Pi_grid = np.logspace(np.log10(min(Pis) * 0.4), np.log10(max(Pis) * 2.5), 250)
 
     log_Cpiv_air = fit["log10_C_piv_air"]
     log_Cpiv_lo = fit.get("log10_C_piv_lo", log_Cpiv_air)
     m_lo = fit.get("m_lo", fit["m_air"])
     dC_sat, Pi_c_C, k_C = fit["C_sigmoid_params"]
-    dm_sat, Pi_c_m, k_m = fit["m_sigmoid_params"]
     r2_C = fit.get("r2_C", 1.0)
     r2_m = fit.get("r2_m", 1.0)
 
@@ -1021,32 +1069,45 @@ def plot_fig6_modified_paris(
     c_lo = min(float(np.min(log_Cpivs)), log_Cpiv_air, float(np.min(c_curve)))
     c_hi = max(float(np.max(log_Cpivs)), log_Cpiv_lo + dC_sat, float(np.max(c_curve)))
     c_pad = max(0.10 * (c_hi - c_lo), 0.08)
+    ax1.set_xlim(Pi_grid[0], Pi_grid[-1])
     ax1.set_ylim(c_lo - c_pad, c_hi + c_pad)
     ax1.set_xlabel(r"Dimensionless number, $\Pi(\Delta K_0) = D_L / (f r_p^2)$", fontsize=12.5)
     ax1.set_ylabel(rf"$\log_{{10}} C_{{\mathrm{{piv}}}}(\Pi)\ [\mathrm{{mm/cyc\ at\ }}\Delta K_0={dK_pivot:g}]$", fontsize=12.0)
     ax1.grid(True, which="both")
     _enable_minor_ticks(ax1, logx=True, logy=False)
     ax1.tick_params(axis="both", labelsize=12)
-    ax1.legend(loc="lower right", fontsize=9.5, frameon=True)
+    ax1.legend(loc="lower right", fontsize=9.5, frameon=True, framealpha=0.95)
     _panel_label(ax1, "(a)")
 
-    # Panel (b): m_eff(Pi)
+    # Panel (b): m_eff(Pi) — chain-rule transition trough or monotonic Hill sigmoid
+    Pis_m = Pis[wide_mask]
+    m_vals_m = m_vals[wide_mask]
+    if fit.get("m_model") == "chain_rule" and fit.get("m_chain_params"):
+        dm_sat_m, n_eff_m = fit["m_chain_params"]
+        m_curve = m_eff_chain_rule(Pi_grid, m_lo, dm_sat_m, n_eff_m, dC_sat, Pi_c_C, k_C)
+        Pi_vline = Pi_c_C
+        m_fit_lbl = rf"Chain-rule model ($R^2={r2_m:.3f}$)"
+    else:
+        dm_sat_m, Pi_vline, _ = fit["m_sigmoid_params"]
+        m_curve = sigmoid_paris(Pi_grid, m_lo, *fit["m_sigmoid_params"])
+        m_fit_lbl = rf"Modified Paris ($R^2={r2_m:.3f}$)"
+
     ax2.axhline(fit["m_air"], color="#777777", linestyle=":", linewidth=1.4, label="Air baseline")
-    ax2.axhline(m_lo + dm_sat, color="#777777", linestyle="--", linewidth=1.3, label=r"Saturated ($\Pi \to \infty$)")
-    ax2.axvline(Pi_c_m, color="#009E73", linestyle="-.", linewidth=1.3, alpha=0.8)
-    ax2.semilogx(Pis, m_vals, "s", color="#111111", markersize=7.0, label="Phase-field FEM")
-    m_curve = sigmoid_paris(Pi_grid, m_lo, *fit["m_sigmoid_params"])
-    ax2.semilogx(Pi_grid, m_curve, color="#0072B2", linewidth=2.2, label=rf"Modified Paris ($R^2={r2_m:.3f}$)")
-    m_min_v = min(float(np.min(m_vals)), fit["m_air"], float(np.min(m_curve)))
-    m_max_v = max(float(np.max(m_vals)), fit["m_air"], float(np.max(m_curve)))
-    m_pad = max(0.14 * (m_max_v - m_min_v), 0.15)
-    ax2.set_ylim(max(0.0, m_min_v - m_pad), m_max_v + m_pad)
+    ax2.axhline(m_lo + dm_sat_m, color="#777777", linestyle="--", linewidth=1.3, label=r"Saturated ($\Pi \to \infty$)")
+    ax2.axvline(Pi_vline, color="#009E73", linestyle="-.", linewidth=1.3, alpha=0.8)
+    ax2.semilogx(Pis_m, m_vals_m, "s", color="#111111", markersize=7.0, label="Phase-field FEM")
+    ax2.semilogx(Pi_grid, m_curve, color="#0072B2", linewidth=2.2, label=m_fit_lbl)
+    m_min_v = min(float(np.min(m_vals_m)), fit["m_air"], float(np.min(m_curve)))
+    m_max_v = max(float(np.max(m_vals_m)), fit["m_air"], m_lo + dm_sat_m, float(np.max(m_curve)))
+    m_span = max(m_max_v - m_min_v, 0.5)
+    ax2.set_xlim(Pi_grid[0], Pi_grid[-1])
+    ax2.set_ylim(max(0.0, m_min_v - 0.22 * m_span), m_max_v + 0.42 * m_span)
     ax2.set_xlabel(r"Dimensionless number, $\Pi(\Delta K_0) = D_L / (f r_p^2)$", fontsize=12.5)
     ax2.set_ylabel(r"Paris exponent, $m_{\mathrm{eff}}(\Pi)$", fontsize=12.5)
     ax2.grid(True, which="both")
     _enable_minor_ticks(ax2, logx=True, logy=False)
     ax2.tick_params(axis="both", labelsize=12)
-    ax2.legend(loc="lower right", fontsize=10.0, frameon=True)
+    ax2.legend(loc="upper right", fontsize=9.5, frameon=True, framealpha=0.95)
     _panel_label(ax2, "(b)")
 
     fig.tight_layout()
