@@ -3,6 +3,12 @@ __pycache__/
 outputs/
 /figures/
 *.zip
+manuscript/*.aux
+manuscript/*.bbl
+manuscript/*.blg
+manuscript/*.log
+manuscript/*.out
+manuscript/*.spl
 *.xdmf
 *.h5
 *.vtu

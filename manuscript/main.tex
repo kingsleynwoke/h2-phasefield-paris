@@ -1,11 +1,15 @@
 \documentclass[preprint,12pt]{elsarticle}
 
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{microtype}
 \usepackage{amsmath,amssymb,amsfonts}
 \usepackage{graphicx}
 \usepackage{booktabs}
 \usepackage{siunitx}
-\usepackage{hyperref}
 \usepackage{xcolor}
+\usepackage[colorlinks=true,allcolors=blue!55!black,pdfpagelabels=false]{hyperref}
 \usepackage{lineno}
 
 \journal{Engineering Fracture Mechanics}
@@ -143,7 +147,7 @@ with $\Delta g_b^0 = 51.5\text{ kJ/mol}$ giving $\theta_b(\tilde{c}=1) \approx 0
 with $\chi = 0.89$. Cyclic fatigue damage accumulates monotonically through the degraded crack driving density $\alpha = g(d)(\psi_e^+ + \beta_p \psi_p)$ during active loading ($\dot{\alpha} > 0$) above the plane-strain endurance threshold $\alpha_{\mathrm{end}} = \sigma_{y0}^2 / [2E(1 - \nu + \nu^2)]$:
 \begin{equation}
   \bar{\alpha}(t) = \int_0^t \langle \dot{\alpha}(\tau) \rangle_+\,\mathbb{I}_{\alpha > \alpha_{\mathrm{end}}}\,d\tau,
-  \qquad
+  \quad
   f(\bar{\alpha}, \theta_b) =
   \begin{cases}
     1, & \bar{\alpha} \le \alpha_T^{\mathrm{eff}}, \\
@@ -171,7 +175,7 @@ Because $\Pi(\Delta K)\,\Delta K^4$ is strictly invariant for a given steel and 
 Direct cycle-by-cycle finite-element integration over $10^4$--$10^5$ physical fatigue cycles is computationally intractable for coupled 2D elastoplastic--diffusion--phase-field PDEs. Accordingly, we adopt a transparent \textit{cycle-jump similarity assumption}: the fatigue threshold $\alpha_T = 0.30\text{ N/mm}^2$ is selected to advance the crack steadily across $20$--$45$ simulated cycles, and a single grade-specific cycle-jump factor $N_{\mathrm{scale}}$ is calibrated strictly on the \textit{in-air} simulation against the API 5L / ASME Section~XI air baseline \cite{Slifka2018JPVT} at median $\Delta K$:
 \begin{equation}
   \left(\frac{da}{dN}\right)_{\mathrm{phys}} = \frac{1}{N_{\mathrm{scale}}} \left(\frac{da}{dN}\right)_{\mathrm{sim}},
-  \qquad
+  \quad
   \left(\frac{da}{dN}\right)_{\mathrm{Air,ref}} = 1.03\times 10^{-8}\left(\frac{2.88 - R}{2.88 - 0.1}\right)^{-1} \Delta K^{3.00}.
   \label{eq:cycle_jump}
 \end{equation}
@@ -264,7 +268,7 @@ Figure~\ref{fig:fig2} displays matched Cycle~12 2D crack-tip contour fields on t
   \label{fig:fig2}
 \end{figure}
 
-Figure~\ref{fig:fig4}(a) plots the normalized crack-growth acceleration $(da/dN)_{\mathrm{H}_2}/(da/dN)_{\mathrm{Air}}$ evaluated at $\Delta K_0 = 18.0\text{ MPa}\sqrt{\mathrm{m}}$ across the seven-frequency X52 sweep ($f = 100, 10, 3, 1.0, 0.1, 0.01, 0.001\text{ Hz}$, spanning $\Pi \in [0.036, 3600]$) alongside the three blind X70 runs. Because the $100\text{ Hz}$ run covers a narrow notch-exit $\Delta K$ window ($\Delta K\text{ span} = 0.51 < 1.0\text{ MPa}\sqrt{\mathrm{m}}$), its midpoint rate is scaled to $\Delta K_0$ via the baseline air slope to avoid noisy slope extrapolation. The X52 sweep traces a strictly monotonic master S-curve rising from $1.44\times$ air in the diffusion-starved limit ($\Pi = 0.036$) through the transition zone ($\Pi \sim 1$--$10$) to a saturated plateau of $11.1\times$--$12.1\times$ air ($\Pi \ge 360$). Crucially, the untouched blind X70 points ($3.0\times$, $6.6\times$, $14.0\times$ at $\Pi = 5.7$, $57$, $570$) collapse onto the same dimensionless transition band despite X70's $34\%$ higher yield strength and $50\%$ lower lattice diffusivity, confirming $\Pi(\Delta K_0)$ as the unifying similarity parameter. Figure~\ref{fig:fig4}(b) confirms clean, monotonic divergence of the $a(N)$ trajectories with decreasing frequency and shows the corresponding cyclic peak lattice enrichment $c_{\max}/c_{\mathrm{env}}$ in the inset.
+Figure~\ref{fig:fig4}(a) plots the normalized crack-growth acceleration $(da/dN)_{\mathrm{H}_2}/(da/dN)_{\mathrm{Air}}$ evaluated at $\Delta K_0 = 18.0\text{ MPa}\sqrt{\mathrm{m}}$ across the seven-frequency X52 sweep ($f = 100$, $10$, $3$, $1.0$, $0.1$, $0.01$, and $0.001\text{ Hz}$, spanning $\Pi \in [0.036, 3600]$) alongside the three blind X70 runs. Because the $100\text{ Hz}$ run covers a narrow notch-exit $\Delta K$ window ($\Delta K\text{ span} = 0.51 < 1.0\text{ MPa}\sqrt{\mathrm{m}}$), its midpoint rate is scaled to $\Delta K_0$ via the baseline air slope to avoid noisy slope extrapolation. The X52 sweep traces a strictly monotonic master S-curve rising from $1.44\times$ air in the diffusion-starved limit ($\Pi = 0.036$) through the transition zone ($\Pi \sim 1$--$10$) to a saturated plateau of $11.1\times$--$12.1\times$ air ($\Pi \ge 360$). Crucially, the untouched blind X70 points ($3.0\times$, $6.6\times$, $14.0\times$ at $\Pi = 5.7$, $57$, $570$) collapse onto the same dimensionless transition band despite X70's $34\%$ higher yield strength and $50\%$ lower lattice diffusivity, confirming $\Pi(\Delta K_0)$ as the unifying similarity parameter. Figure~\ref{fig:fig4}(b) confirms clean, monotonic divergence of the $a(N)$ trajectories with decreasing frequency and shows the corresponding cyclic peak lattice enrichment $c_{\max}/c_{\mathrm{env}}$ in the inset.
 
 \begin{figure}[htbp]
   \centering
@@ -297,9 +301,9 @@ and the relative rate change induced by HELP yield softening is $\Delta \dot{a}_
   \caption{Quantitative mechanism decomposition for API 5L X52 at $p_{\mathrm{H}_2} = 5.5\text{ MPa}$, $f = 0.01\text{ Hz}$, $R = 0.5$.}
   \label{tab:hede_help}
   \small
-  \begin{tabular}{ccccc}
+  \begin{tabular}{@{}ccccc@{}}
     \toprule
-    $\Delta K$ [$\mathrm{MPa}\sqrt{\mathrm{m}}$] & Net Accel.\ ($\times$ Air) & HEDE Share [\%] & HELP Share [\%] & HELP Rate Shielding [\%] \\
+    $\Delta K$ [$\mathrm{MPa}\sqrt{\mathrm{m}}$] & Net Accel.\ ($\times$ Air) & HEDE Share [\%] & HELP Share [\%] & HELP Shielding [\%] \\
     \midrule
     15.0 & 10.67 & $+151.4$ & $-51.4$ & $-31.8$ \\
     17.5 & 11.09 & $+142.6$ & $-42.6$ & $-27.9$ \\
@@ -309,7 +313,7 @@ and the relative rate change induced by HELP yield softening is $\Delta \dot{a}_
   \end{tabular}
 \end{table}
 
-Figure~\ref{fig:fig5} and Table~\ref{tab:hede_help} reveal a fundamental continuum-mechanics result. Introducing $J_2$ plasticity and Oriani trapping (`EP + HEDE`) dramatically lowers crack growth relative to `Elastic + HEDE` through plastic blunting and trap retardation, yet still produces $15.6\times$--$15.0\times$ acceleration over air. Activating homogeneous HELP yield softening (`EP + HEDE + HELP`, $\xi_p = 0.15$) \textit{further lowers} the macroscopic FCGR to $10.7\times$--$11.8\times$ air---a relative macro-crack shielding of $-31.8\%$ at $\Delta K = 15.0\text{ MPa}\sqrt{\mathrm{m}}$ diminishing monotonically to $-21.1\%$ at $22.5\text{ MPa}\sqrt{\mathrm{m}}$ ($\mathcal{S}_{\mathrm{HEDE}} = +151.4\% \to +129.3\%$, $\mathcal{S}_{\mathrm{HELP}} = -51.4\% \to -29.3\%$). Under strict Clausius--Duhem dissipation (Eq.~\eqref{eq:clausius_duhem}), lowering the isotropic flow stress expands the crack-tip plastic zone, relaxes peak hydrostatic triaxiality $\sigma_h$ and tensile elastic energy $\psi_e^+$, dissipates $85\%$ of additional plastic work thermally, and increases dislocation trap density $N_T(\bar{\varepsilon}^p)$. Importantly, this does \textit{not} contradict experimental observations of synergistic HELP+HEDE embrittlement \cite{Djukic2019EFM}; rather, it rigorously demonstrates that \textit{homogeneous isotropic continuum} HELP softens and shields a macro-crack tip, whereas embrittling HELP synergy operates at the microstructural scale through localized slip-band impingement on grain boundaries that elevates local cohesive stresses and accelerates HEDE.
+Figure~\ref{fig:fig5} and Table~\ref{tab:hede_help} reveal a fundamental continuum-mechanics result. Introducing $J_2$ plasticity and Oriani trapping (EP+HEDE) dramatically lowers crack growth relative to Elastic+HEDE through plastic blunting and trap retardation, yet still produces $15.6\times$--$15.0\times$ acceleration over air. Activating homogeneous HELP yield softening (EP+HEDE+HELP, $\xi_p = 0.15$) \textit{further lowers} the macroscopic FCGR to $10.7\times$--$11.8\times$ air---a relative macro-crack shielding of $-31.8\%$ at $\Delta K = 15.0\text{ MPa}\sqrt{\mathrm{m}}$ diminishing monotonically to $-21.1\%$ at $22.5\text{ MPa}\sqrt{\mathrm{m}}$ ($\mathcal{S}_{\mathrm{HEDE}} = +151.4\% \to +129.3\%$, $\mathcal{S}_{\mathrm{HELP}} = -51.4\% \to -29.3\%$). Under strict Clausius--Duhem dissipation (Eq.~\eqref{eq:clausius_duhem}), lowering the isotropic flow stress expands the crack-tip plastic zone, relaxes peak hydrostatic triaxiality $\sigma_h$ and tensile elastic energy $\psi_e^+$, dissipates $85\%$ of additional plastic work thermally, and increases dislocation trap density $N_T(\bar{\varepsilon}^p)$. Importantly, this does \textit{not} contradict experimental observations of synergistic HELP+HEDE embrittlement \cite{Djukic2019EFM}; rather, it rigorously demonstrates that \textit{homogeneous isotropic continuum} HELP softens and shields a macro-crack tip, whereas embrittling HELP synergy operates at the microstructural scale through localized slip-band impingement on grain boundaries that elevates local cohesive stresses and accelerates HEDE.
 
 \subsection{Physics-Derived Modified Paris' Law and ASME B31.12 RUL Assessment}
 \label{sec:mod_paris}
@@ -346,16 +350,22 @@ Physically, the negative bell-shaped derivative term $-n_{\mathrm{eff}}\,\partia
 
 As shown in Fig.~\ref{fig:fig6}, Eq.~\eqref{eq:cpiv_sigmoid} fits the seven-frequency FEM sweep with $R^2 = 0.999$ ($\log_{10} C_{\mathrm{piv,Air}} = -4.109$, $\Delta\log_{10} C_{\mathrm{sat}} = 1.136$, $\Pi_c = 2.222$, $k = 0.450$), and the two-parameter chain-rule model Eq.~\eqref{eq:meff_chain} captures the U-shaped exponent trough across the six wide-span steady-state runs ($R^2 = 0.578$, $m_{\mathrm{Air}} = 1.944$, $\Delta m_{\mathrm{sat}} = 0.216$, $n_{\mathrm{eff}} = 1.98$), whereas a conventional monotonic sigmoid fails ($R^2 = 0$).
 
-Finally, we apply Eqs.~\eqref{eq:mod_paris}--\eqref{eq:meff_chain} to integrate the Remaining Useful Life $N_{\mathrm{RUL}} = \int_{a_i}^{a_c} [da/dN(\Delta K(a), \Pi(a,f))]^{-1}\,da$ for a representative 36-inch API 5L X52 hydrogen transmission pipeline ($D = 914\text{ mm}$, wall thickness $t = 11.0\text{ mm}$, operating pressure $p_{\max} = 5.5\text{ MPa} \implies \sigma_{\max} = 228.5\text{ MPa} = 0.60\,\mathrm{SMYS}$, $R = 0.5$, $\Delta\sigma = 114.25\text{ MPa}$) containing an axial surface flaw growing from $a_i = 2.5\text{ mm}$ to $a_c = 4.0\text{ mm}$. Using the finite-thickness ASME FFS-1 axial surface-crack geometry factor $Y(\xi) = 1.12 - 0.231\xi + 10.55\xi^2 - 21.72\xi^3 + 30.39\xi^4$ ($\xi = a/t$) \cite{ASME_FFS1}, the crack spans $\Delta K \in [14.6, 24.6]\text{ MPa}\sqrt{\mathrm{m}}$---strictly inside our validated C(T) window.
+Finally, we apply Eqs.~\eqref{eq:mod_paris}--\eqref{eq:meff_chain} to integrate the Remaining Useful Life
+\begin{equation}
+  N_{\mathrm{RUL}} = \int_{a_i}^{a_c} \left[\frac{da}{dN}\big(\Delta K(a),\,\Pi(a, f)\big)\right]^{-1} da
+  \label{eq:rul_int}
+\end{equation}
+for a representative 36-inch API 5L X52 hydrogen transmission pipeline ($D = 914\text{ mm}$, wall thickness $t = 11.0\text{ mm}$, operating pressure $p_{\max} = 5.5\text{ MPa}$, yielding $\sigma_{\max} = 228.5\text{ MPa} = 0.60\,\mathrm{SMYS}$, $R = 0.5$, $\Delta\sigma = 114.25\text{ MPa}$) containing an axial surface flaw growing from $a_i = 2.5\text{ mm}$ to $a_c = 4.0\text{ mm}$. Using the finite-thickness ASME FFS-1 axial surface-crack geometry factor $Y(\xi) = 1.12 - 0.231\xi + 10.55\xi^2 - 21.72\xi^3 + 30.39\xi^4$ ($\xi = a/t$) \cite{ASME_FFS1}, the crack spans $\Delta K \in [14.6, 24.6]\text{ MPa}\sqrt{\mathrm{m}}$---strictly inside our validated C(T) window.
 
 \begin{table}[htbp]
   \centering
   \caption{Remaining Useful Life (RUL) comparison for a 36-inch API 5L X52 transmission pipeline ($D = 914\text{ mm}$, $t = 11.0\text{ mm}$, $p_{\max} = 5.5\text{ MPa}$, $R = 0.5$, axial surface flaw $a = 2.5 \to 4.0\text{ mm}$, $\Delta K \in [14.6, 24.6]\text{ MPa}\sqrt{\mathrm{m}}$).}
   \label{tab:rul}
   \small
-  \begin{tabular}{lcccccc}
+  \setlength{\tabcolsep}{5pt}
+  \begin{tabular}{@{}lcccccc@{}}
     \toprule
-    Operational Regime & $f$ [Hz] & $\Pi_{\mathrm{med}}$ & $N_{\mathrm{Air}}$ & $N_{\mathrm{ASME}}$ & $N_{\mathrm{Mod.\ Paris}}$ & $N_{\mathrm{Mod.\ Paris}}/N_{\mathrm{ASME}}$ \\
+    Operational Regime & $f$ [Hz] & $\Pi_{\mathrm{med}}$ & $N_{\mathrm{Air}}$ & $N_{\mathrm{ASME}}$ & $N_{\mathrm{Mod.\ Paris}}$ & $N_{\mathrm{Mod.}}/N_{\mathrm{ASME}}$ \\
     \midrule
     Compressor pulsation     & $1.0$                 & $2.90$             & 20,216 & 718 & 4,488 & $6.25\times$ \\
     Fast operational swings  & $0.1$                 & $2.90\times 10^1$  & 20,216 & 718 & 2,482 & $3.46\times$ \\
