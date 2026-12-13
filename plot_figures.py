@@ -721,21 +721,35 @@ def plot_fig3_nist_validation(
             label=label,
         )
 
+    has_nist = False
+    all_rates = []
+    for res in extracted.values():
+        all_rates.extend((res["da_dN"] / N_scale).tolist())
+
     if nist_csv and os.path.exists(nist_csv):
         exp_df = pd.read_csv(nist_csv, comment="#")
         if not exp_df.empty and {"condition", "dK", "da_dN"}.issubset(exp_df.columns):
-            for j, (grp, sub) in enumerate(exp_df.groupby("condition")):
+            has_nist = True
+            nist_styles = [
+                ("#4D4D4D", "o"),   # Air experimental scatter
+                ("#8C564B", "D"),   # 5.5 MPa 1 Hz (modern / X70)
+                ("#E69F00", "v"),   # 5.5 MPa 1 Hz (vintage) / 0.1 Hz
+                ("#56B4E9", "P"),
+            ]
+            for j, (grp, sub) in enumerate(exp_df.groupby("condition", sort=False)):
+                ncol_c, nmk = nist_styles[j % len(nist_styles)]
+                all_rates.extend(sub["da_dN"].astype(float).tolist())
                 ax.loglog(
                     sub["dK"], sub["da_dN"],
                     linestyle="none",
-                    marker="D",
-                    markersize=6.2,
-                    markeredgecolor="#111111",
-                    markeredgewidth=0.7,
-                    color=PALETTE[j % len(PALETTE)],
-                    alpha=0.80,
+                    marker=nmk,
+                    markersize=5.6,
+                    markerfacecolor="none" if "air" in str(grp).lower() else ncol_c,
+                    markeredgecolor=ncol_c if "air" in str(grp).lower() else "#111111",
+                    markeredgewidth=1.0 if "air" in str(grp).lower() else 0.65,
+                    alpha=0.82,
                     label=f"NIST {grp}",
-                    zorder=5,
+                    zorder=4,
                 )
 
     dK_min = min(all_dK) * 0.88 if all_dK else 8.0
@@ -747,6 +761,10 @@ def plot_fig3_nist_validation(
     ax.loglog(dK_ref, asme_rate, color="#111111", linestyle="-.", linewidth=2.2, label=rf"ASME B31.12 ($R={R_ratio}$)")
     ax.fill_between(dK_ref, asme_rate, asme_rate * 2.2, color="#111111", alpha=0.06)
     ax.set_xlim(dK_ref[0], dK_ref[-1])
+    if has_nist and all_rates:
+        r_lo = min(min(all_rates), float(np.min(air_ref)))
+        r_hi = max(max(all_rates), float(np.max(asme_rate)) * 1.4)
+        ax.set_ylim(r_lo * 0.38, r_hi * 1.35)
 
     ax.set_xlabel(r"Stress intensity factor range, $\Delta K\ [\mathrm{MPa}\sqrt{\mathrm{m}}]$", fontsize=13.0)
     ax.set_ylabel(r"Fatigue crack growth rate, $da/dN\ [\mathrm{mm/cycle}]$", fontsize=13.0)
@@ -755,7 +773,15 @@ def plot_fig3_nist_validation(
     _enable_minor_ticks(ax, logx=True, logy=True)
     _format_subdecade_logx(ax, float(dK_ref[0]), float(dK_ref[-1]))
     ax.tick_params(axis="both", labelsize=12)
-    ax.legend(loc="lower right", ncol=1, fontsize=10.0, frameon=True)
+    ax.legend(
+        loc="lower right",
+        ncol=2 if has_nist else 1,
+        fontsize=8.3 if has_nist else 10.0,
+        columnspacing=0.9,
+        handlelength=1.9,
+        frameon=True,
+        framealpha=0.95,
+    )
 
     fig.tight_layout()
     _save_fig(fig, out_prefix)

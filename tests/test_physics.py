@@ -164,6 +164,23 @@ def test_narrow_span_chain_rule_and_rul_table():
     assert eval_modified_paris_dadN(18.0, 100.0, fit) > eval_modified_paris_dadN(18.0, 0.1, fit)
 
 
+def test_nist_experimental_csvs():
+    import pandas as pd
+    repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    for fname in ("nist_x52_5.5MPa_R05.csv", "nist_x70_5.5MPa_R05.csv"):
+        path = os.path.join(repo_root, "data", fname)
+        assert os.path.exists(path), f"Missing {path}"
+        df = pd.read_csv(path, comment="#")
+        assert len(df) >= 20, f"Expected >=20 digitized NIST points in {fname}, got {len(df)}"
+        assert {"condition", "dK", "da_dN"}.issubset(df.columns)
+        assert (df["dK"] > 10.0).all() and (df["dK"] < 35.0).all()
+        assert (df["da_dN"] > 1e-6).all() and (df["da_dN"] < 1e-2).all()
+        # H2 data must lie strictly above Air data at matched high dK (~18-22 MPa*sqrt(m))
+        air_hi = df[(df["condition"] == "Air") & (df["dK"] >= 17.0) & (df["dK"] <= 23.0)]["da_dN"].median()
+        h2_hi = df[(df["condition"] != "Air") & (df["dK"] >= 17.0) & (df["dK"] <= 23.0)]["da_dN"].median()
+        assert h2_hi > 10.0 * air_hi, f"Expected H2 > 10x Air in {fname}: {h2_hi:.2e} vs {air_hi:.2e}"
+
+
 def test_cycle_schedule_and_aitken_acceleration():
     phi = cycle_phase_schedule(16)
     assert len(phi) == 16
@@ -200,5 +217,6 @@ if __name__ == "__main__":
     test_astm_e647_interior_derivative_and_asme_cc2938()
     test_modified_paris_and_decomposition()
     test_narrow_span_chain_rule_and_rul_table()
+    test_nist_experimental_csvs()
     test_cycle_schedule_and_aitken_acceleration()
     print("All physics unit tests PASSED.")
