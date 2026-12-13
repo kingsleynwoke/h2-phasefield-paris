@@ -645,17 +645,19 @@ within a maximum of $80$ staggered iterations, enforcing $d^{(j)} \ge d_n$ point
     \node[box=efmRed, right=0.55cm of plast] (diff) {\textbf{3. Diffusion ($\mathbb{P}_1$)}\\Helmholtz $\sigma_h^{\mathrm{reg}}$, Oriani\\$\tilde{c}=1$ on $d \ge 0.5$};
 
     % Second row: Phase field -> Convergence gate -> Commit -> Compliance feedback
-    \node[box=efmGreen, below=0.65cm of diff] (pf) {\textbf{4. Phase Field ($\mathbb{P}_1$)}\\HEDE $G_c(\theta_b)$, Carrara $f$\\$\mathbf{K}_{dd}\mathbf{D}_{\mathrm{raw}}=\mathbf{f}_d$, $d \ge d_n$};
+    \node[box=efmGreen, below=0.52cm of diff] (pf) {\textbf{4. Phase Field ($\mathbb{P}_1$)}\\HEDE $G_c(\theta_b)$, Carrara $f$\\$\mathbf{K}_{dd}\mathbf{D}_{\mathrm{raw}}=\mathbf{f}_d$, $d \ge d_n$};
     \node[dec, left=0.72cm of pf] (conv) {$\epsilon_d < 5\times 10^{-4}$?};
     \node[smallbox=efmGreen, left=0.72cm of conv] (commit) {\textbf{Commit Step}\\Update $\bar{\alpha}, \mathcal{H}, \boldsymbol{\varepsilon}^p$\\Assemble $P_k/B$};
     \node[smallbox=efmSlate, left=0.55cm of commit] (ctrl) {\textbf{Cycle End}\\$a_{\mathrm{eff}}, \Delta K, \Pi$\\Update $u_{\max}^{(m+1)}$};
 
-    % Dashed enclosure for Inner Staggered Loop
+    % Dashed enclosure for Inner Staggered Loop with clean top header clearance
+    \coordinate (stagtop) at ($(plast.north)+(0,0.32cm)$);
     \begin{scope}[on background layer]
       \node[draw=efmBlue!55, dashed, thick, rounded corners=5pt, fill=efmLightGray!60,
-            fit=(mech) (plast) (diff) (pf) (conv), inner sep=8pt,
-            label={[font=\scriptsize\bfseries, efmBlue, anchor=north west]north west:Inner Aitken-Accelerated Staggered Loop ($j \le 80$)}] (stagbox) {};
+            fit=(mech) (plast) (diff) (pf) (conv) (stagtop), inner sep=7pt] (stagbox) {};
     \end{scope}
+    \node[font=\scriptsize\bfseries, efmBlue, anchor=north, yshift=-2pt] at (stagbox.north)
+      {Inner Aitken-Accelerated Staggered Loop ($j \le 80$)};
 
     % Arrows
     \draw[arr] (init) -- (mech);
@@ -1010,6 +1012,7 @@ Computational resources and open-source software infrastructure provided by the 
 \section*{Data and Code Availability}
 All FEniCSx simulation scripts, digitized NIST benchmark CSV datasets, post-processing routines, and automated physics verification tests are openly available at \url{https://github.com/kingsleynwoke/h2-phasefield-paris}.
 
+\setlength{\bibsep}{2.0pt plus 0.3ex}
 \bibliographystyle{elsarticle-num}
 \bibliography{references}
 
