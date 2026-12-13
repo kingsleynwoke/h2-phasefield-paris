@@ -34,21 +34,26 @@
   \node[text=white!90, font=\scriptsize\bfseries, anchor=east] at (20.02,7.92)
     {ASTM E647 C(T) \textbullet\ $p_{\mathrm{H}_2}=5.5$ MPa \textbullet\ $R=0.5$};
 
-  % ==================== CARD 1: COUPLED PHYSICS ====================
+  % ==================== CARD 1: COUPLED PHYSICS (3 STACKED H2 CONTOURS) ====================
   \draw[card=efmBlue] (0.15,0.18) rectangle (6.45,7.32);
   \node[hdr=efmBlue, minimum width=5.95cm] at (3.30,6.96) {1. Coupled FEniCSx Crack-Tip Physics};
 
-  % Embedded real vector multi-field crack-tip contours
-  \node[draw=efmBorder, fill=white, inner sep=1.5pt, rounded corners=2pt] at (3.30,4.82)
-    {\includegraphics[width=5.85cm]{figures/fig2_multifield_regimes.pdf}};
-  \node[font=\tiny\bfseries, text=efmSlate] at (3.30,3.26)
-    {Matched Cycle 12 contours: $d$, $c_L/c_{\mathrm{env}}$, $\sigma_h$, $\bar{\varepsilon}^p$ (Starved $\to$ Saturated)};
+  % Embedded real vector Hydrogen column ONLY (panels b, f, j + top colorbar) from fig2_multifield_regimes.pdf (53.22 x 25.70 cm)
+  % Trim left=14.4cm, bottom=0.1cm, right=26.3cm, top=0.0cm -> ~12.5 x 25.6 cm strip; place neatly with regime labels on left
+  \node[draw=efmBorder, fill=white, inner sep=2pt, rounded corners=2pt] (h2strip) at (4.12,4.80)
+    {\includegraphics[height=3.45cm, trim=14.5cm 0.0cm 26.2cm 0.0cm, clip]{figures/fig2_multifield_regimes.pdf}};
+  % Clean regime annotations beside the 3 stacked H2 panels
+  \node[font=\scriptsize\bfseries, text=efmBlue, anchor=east, align=right] at (2.82,5.68) {Starved\\[-1pt]{\tiny ($\Pi \ll 1$, 100 Hz)}};
+  \node[font=\scriptsize\bfseries, text=efmAmber, anchor=east, align=right] at (2.82,4.68) {Transition\\[-1pt]{\tiny ($\Pi \sim 1$, 3 Hz)}};
+  \node[font=\scriptsize\bfseries, text=efmRed, anchor=east, align=right] at (2.82,3.66) {Saturated\\[-1pt]{\tiny ($\Pi \gg 1$, 0.01 Hz)}};
+  \node[font=\scriptsize\bfseries, text=efmSlate] at (3.30,2.82)
+    {Cycle 12 lattice $\mathrm{H}_2$ ingress ($c_L/c_{\mathrm{env}}$)};
 
   % Physics badges
-  \node[draw=efmBlue!45, fill=white, rounded corners=2.5pt, text width=5.75cm, align=left, font=\scriptsize, inner sep=4pt] at (3.30,1.62) {%
+  \node[draw=efmBlue!45, fill=white, rounded corners=2.5pt, text width=5.75cm, align=left, font=\scriptsize, inner sep=4pt] at (3.30,1.40) {%
     \textcolor{efmBlue}{\textbf{$\blacktriangleright$}} \textbf{Mechanics:} Miehe split + $J_2$ radial return + HELP\\
-    \textcolor{efmRed}{\textbf{$\blacktriangleright$}} \textbf{Transport:} $\nabla\sigma_h$ drift + Oriani traps ($N_T$) + moving BC\\
-    \textcolor{efmAmber}{\textbf{$\blacktriangleright$}} \textbf{Fracture:} Langmuir--McLean HEDE + Carrara ($p_{\mathrm{fat}}=1.25$)\\
+    \textcolor{efmRed}{\textbf{$\blacktriangleright$}} \textbf{Transport:} $+\nabla\sigma_h$ drift + Oriani traps + moving BC\\
+    \textcolor{efmAmber}{\textbf{$\blacktriangleright$}} \textbf{Fracture:} L--M HEDE + Carrara fatigue ($p_{\mathrm{fat}}\!=\!1.25$)\\
     \textcolor{efmGreen}{\textbf{$\blacktriangleright$}} \textbf{Control:} Compliance-feedback constant-$\Delta P$ C(T)
   };
 
@@ -59,14 +64,15 @@
   \draw[card=efmAmber] (7.10,0.18) rectangle (13.30,7.32);
   \node[hdr=efmAmber, minimum width=5.85cm] at (10.20,6.96) {2. Blind Validation, $\Pi$ Collapse \& Ablation};
 
-  % Embedded real vector Damkohler S-curve (exact Panel (a) of fig4_regime_map.pdf)
-  \node[draw=efmBorder, fill=white, inner sep=2pt, rounded corners=2pt] at (10.20,4.68)
+  % Embedded real vector Damkohler S-curve (exact Panel (a) of fig4_regime_map.pdf, masking orphaned "(a)" badge)
+  \node[draw=efmBorder, fill=white, inner sep=2pt, rounded corners=2pt] (p2) at (10.20,4.68)
     {\includegraphics[height=3.55cm, trim=0cm 0cm 19.3cm 0cm, clip]{figures/fig4_regime_map.pdf}};
+  \fill[efmLightBlue!85] ($(p2.north west)+(0.45cm,-0.17cm)$) rectangle ($(p2.north west)+(0.68cm,-0.34cm)$);
 
   % Key quantitative highlights
-  \node[draw=efmAmber!50, fill=white, rounded corners=2.5pt, text width=5.65cm, align=left, font=\scriptsize, inner sep=4pt] at (10.20,1.55) {%
-    \textcolor{efmAmber}{\textbf{$\blacktriangleright$}} \textbf{Blind API 5L X70:} Matches NIST 5.5 MPa scatter\\
-    \textcolor{efmBlue}{\textbf{$\blacktriangleright$}} \textbf{Universal Collapse:} $1.44\times\to 12.1\times$ ($\Pi\in[0.036, 3600]$)\\
+  \node[draw=efmAmber!50, fill=white, rounded corners=2.5pt, text width=5.65cm, align=left, font=\scriptsize, inner sep=4pt] at (10.20,1.50) {%
+    \textcolor{efmAmber}{\textbf{$\blacktriangleright$}} \textbf{Blind API 5L X70:} Saturated rate in NIST scatter\\
+    \textcolor{efmBlue}{\textbf{$\blacktriangleright$}} \textbf{Regime Map:} $1.44\times\!\to\!12.1\times$ ($\Pi\!\in\![0.036, 3600]$)\\
     \textcolor{efmRed}{\textbf{$\blacktriangleright$}} \textbf{HEDE Drives:} $+151\%$ to $+129\%$ signed $\mathrm{H}_2$ share\\
     \textcolor{efmGreen}{\textbf{$\blacktriangleright$}} \textbf{Continuum $J_2$ HELP:} Shields tip by $21\%$--$32\%$
   };
@@ -78,9 +84,10 @@
   \draw[card=efmGreen] (13.95,0.18) rectangle (20.25,7.32);
   \node[hdr=efmGreen, minimum width=5.95cm] at (17.10,6.96) {3. Modified Paris' Law \& ASME B31.12 RUL};
 
-  % Embedded real vector Modified Paris fit (exact Panel (a) of fig6_modified_paris.pdf)
-  \node[draw=efmBorder, fill=white, inner sep=2pt, rounded corners=2pt] at (17.10,4.90)
+  % Embedded real vector Modified Paris fit (exact Panel (a) of fig6_modified_paris.pdf, masking orphaned "(a)" badge)
+  \node[draw=efmBorder, fill=white, inner sep=2pt, rounded corners=2pt] (p3) at (17.10,4.90)
     {\includegraphics[height=3.15cm, trim=0cm 0cm 19.6cm 0cm, clip]{figures/fig6_modified_paris.pdf}};
+  \fill[white] ($(p3.north west)+(0.53cm,-0.19cm)$) rectangle ($(p3.north west)+(0.78cm,-0.33cm)$);
 
   % Closed-form formula box
   \node[draw=efmGreen!55, fill=efmLightGreen, rounded corners=2.5pt, text width=5.75cm, align=center, font=\scriptsize, inner sep=3.5pt] at (17.10,2.78) {%
@@ -90,10 +97,10 @@
 
   % 36-inch pipeline RUL summary box
   \node[draw=efmGreen!50, fill=white, rounded corners=2.5pt, text width=5.75cm, align=left, font=\scriptsize, inner sep=4pt] at (17.10,1.22) {%
-    \textbf{36-inch API 5L X52 Pipeline} ($0.60\,\mathrm{SMYS}$, $a=2.5\to 4.0$ mm):\\
-    \textcolor{efmSlate}{\textbf{\textbullet}} ASME Code Case 2938 (freq.-blind): \textbf{718 cycles}\\
-    \textcolor{efmRed}{\textbf{\textbullet}} Daily ($1.16\times 10^{-5}$ Hz): \textbf{1,347 cycles ($1.88\times$ ASME)}\\
-    \textcolor{efmGreen}{\textbf{\textbullet}} Fast ($1.0$ Hz): \textbf{4,488 cycles ($6.25\times$ ASME)}
+    \textbf{36-in.\ X52 Pipeline} ($0.60\,\mathrm{SMYS}$, $a\!=\!2.5\!\to\!4.0$ mm):\\
+    \textcolor{efmSlate}{\textbf{\textbullet}} ASME Code Case 2938 (freq.-blind): \textbf{718 cyc.}\\
+    \textcolor{efmRed}{\textbf{\textbullet}} Daily (saturated): \textbf{1,347 cyc.\ ($1.88\times$ ASME, $\ell$-inv.)}\\
+    \textcolor{efmGreen}{\textbf{\textbullet}} Fast ($1.0$ Hz, cont.\ $\ell$): \textbf{4,488 cyc.\ ($6.25\times$ ASME)}
   };
 \end{tikzpicture}
 \end{document}
