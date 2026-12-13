@@ -1,7 +1,8 @@
 __pycache__/
 *.pyc
 outputs/
-figures/
+/figures/
+*.zip
 *.xdmf
 *.h5
 *.vtu
