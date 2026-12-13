@@ -1,23 +1,17 @@
-# Elsevier `elsarticle` Manuscript (`Engineering Fracture Mechanics`)
+# Elsevier `elsarticle` Manuscript (*Engineering Fracture Mechanics*)
 
 ## Contents
-- `main.tex` — Complete submission-ready Elsevier `elsarticle` LaTeX manuscript containing all locked equations, material parameters (Table 1), HEDE/HELP ablation results (Table 2), 36-inch API 5L X52 RUL vs. ASME Code Case 2938 comparison (Table 3), and figure captions (Figs. 1–6).
-- `references.bib` — Verified BibTeX bibliography covering NIST experimental studies (Slifka et al., 2012, 2018; Drexler et al., 2014, 2017), ASME B31.12 / Code Case 2938 (San Marchi et al., 2019), ASTM E647, and foundational phase-field / hydrogen-embrittlement literature.
+- `main.tex` / `main.pdf` — Published-style single-column *Engineering Fracture Mechanics* layout (`\documentclass[final,3p,times]{elsarticle}`, 22 pages, 0 errors, 0 Overfull `\hbox`), featuring ScienceDirect-style running headers, categorized Nomenclature, vector TikZ chemo-mechanical & C(T) BVP schematic (Fig. 1), formal ruled `Algorithm 1` + pastel TikZ workflow flowchart (Fig. 2), graded ASTM E647 C(T) mesh visualization (Fig. 3), all validated result figures (Figs. 4–9), Tables 1–3, and Appendix A derivations.
+- `main_preprint.tex` / `main_preprint.pdf` — Single-column 12pt Elsevier Editorial Manager review preprint (`\documentclass[preprint,12pt,times]{elsarticle}`, 28 pages) including Page-1 Research Highlights.
+- `references.bib` — 55 verified BibTeX references covering NIST experimental campaigns (Slifka et al., 2012, 2018; Drexler et al., 2014, 2017), ASME B31.12 / Code Case 2938, ASTM E647, and foundational phase-field / hydrogen-embrittlement literature.
+- `figures/` — 8 locked 600 DPI vector PDFs (`fig_ct_mesh.pdf`, `fig1_convergence.pdf`, `fig2_multifield_regimes.pdf`, `fig3_X52_validation.pdf`, `fig3_X70_validation.pdf`, `fig4_regime_map.pdf`, `fig5_hede_help.pdf`, `fig6_modified_paris.pdf`).
+- `h2_phasefield_paris_overleaf.zip` — Self-contained Overleaf upload bundle (`main.tex`, `main_preprint.tex`, `references.bib`, and `figures/*.pdf`).
 
 ## How to Compile (Overleaf or Local TeX Live)
-1. Copy the 7 locked vector PDFs from Google Drive (`/content/drive/MyDrive/h2_phasefield_paris_outputs/figures/`) into `manuscript/figures/`:
-   - `fig1_convergence.pdf`
-   - `fig2_multifield_regimes.pdf`
-   - `fig3_X52_validation.pdf`
-   - `fig3_X70_validation.pdf`
-   - `fig4_regime_map.pdf`
-   - `fig5_hede_help.pdf`
-   - `fig6_modified_paris.pdf`
-2. Update your author name, affiliation, and email in `main.tex`.
-3. Upload the `manuscript/` folder to Overleaf (compiler: `pdfLaTeX`), or run locally:
-   ```bash
-   pdflatex main.tex
-   bibtex main
-   pdflatex main.tex
-   pdflatex main.tex
-   ```
+Upload `h2_phasefield_paris_overleaf.zip` directly to Overleaf (compiler: `pdfLaTeX`), or compile locally:
+```bash
+pdflatex main.tex
+bibtex main
+pdflatex main.tex
+pdflatex main.tex
+```
