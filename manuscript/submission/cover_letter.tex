@@ -1,0 +1,58 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{mathptmx}
+\usepackage{amsmath}
+\usepackage[margin=0.82in]{geometry}
+\usepackage{microtype}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,allcolors=blue!55!black]{hyperref}
+\usepackage[skip=5.5pt]{parskip}
+\pagestyle{empty}
+
+\definecolor{efmNavy}{HTML}{163A5F}
+
+\begin{document}
+
+{\large\bfseries\textcolor{efmNavy}{Kingsley C. Nwokebirinwa}}\\[-2pt]
+{\small Weierstrass Institute for Applied Analysis and Stochastics (WIAS) \& Technische Universit\"{a}t Berlin, Berlin, Germany\\
+Email: \href{mailto:chimezienwok@gmail.com}{chimezienwok@gmail.com}}
+
+\vspace{4pt}
+{\color{efmNavy}\hrule height 1pt}
+\vspace{10pt}
+
+\today
+
+\textbf{To the Editor-in-Chief}\\
+\textit{Engineering Fracture Mechanics}\\
+Elsevier
+
+\textbf{Subject:} Submission of Original Research Article --- \textit{``Coupled Chemo-Elastoplastic Phase-Field Modeling of Frequency-Dependent Hydrogen-Assisted Fatigue Crack Growth in API 5L Pipeline Steels: Mechanism Decomposition and Physics-Derived Modified Paris' Law''}
+
+Dear Editor-in-Chief,
+
+We are pleased to submit our original research manuscript entitled \textit{``Coupled Chemo-Elastoplastic Phase-Field Modeling of Frequency-Dependent Hydrogen-Assisted Fatigue Crack Growth in API 5L Pipeline Steels: Mechanism Decomposition and Physics-Derived Modified Paris' Law''} by Kingsley C. Nwokebirinwa and Dirk Peschka for consideration for publication in \textit{Engineering Fracture Mechanics}.
+
+Repurposing natural-gas transmission networks for compressed gaseous hydrogen ($\mathrm{H}_2$) transport is a cornerstone of clean energy infrastructure, yet structural integrity engineers face a major bottleneck: autoclave fatigue crack growth testing of API 5L steels at realistic pipeline cycling frequencies requires months per specimen, whereas current codes (ASME B31.12 and ASME BPVC Section~VIII Division~3 Code Case 2938) rely on a single frequency-independent worst-case envelope. While coupled chemo-mechanical phase-field fracture equations have been established in recent literature, translating high-fidelity elastoplastic phase-field simulations into validated multi-grade predictions and practical fitness-for-service rules remains an open challenge.
+
+Our manuscript advances the field through four principal contributions directly aligned with the scope of \textit{Engineering Fracture Mechanics}:
+\begin{enumerate}[leftmargin=*,itemsep=3pt,topsep=3pt]
+  \item \textbf{Untouched blind multi-grade validation against digitized NIST scatter:} Calibrated once on API 5L X52 ($p_{\mathrm{H}_2} = 5.5\text{ MPa}$, $R = 0.5$) on compliance-controlled ASTM E647 compact tension C(T) specimens with all chemo-mechanical and fatigue constants frozen, our FEniCSx framework predicts API 5L X70 blindly directly within sub-pixel digitized NIST experimental scatter and reproduces the comparable HA-FCG resistance of X70 and X52.
+  \item \textbf{Five-decade universal Damk\"{o}hler collapse:} Across loading frequencies from $100\text{ Hz}$ to $0.001\text{ Hz}$ ($\Pi(\Delta K_0) = D_L/(f r_p^2) \in [0.036, 3600]$), normalized crack-growth acceleration collapses onto a single master S-curve ($1.44\times$ to $12.1\times$ air), with blind X70 predictions aligning on the same dimensionless curve.
+  \item \textbf{Thermodynamically consistent cyclic HEDE vs.\ HELP mechanism separation:} Under strict Clausius--Duhem $J_2$ dissipation and active Oriani dislocation trapping, mechanism ablation reveals that HEDE drives macroscopic acceleration ($+151.4\%$ to $+129.3\%$ signed share), whereas homogeneous isotropic continuum $J_2$ HELP yield softening shields the macro-crack tip by $21.1\%$--$31.8\%$ via plastic blunting, triaxiality relaxation, thermal dissipation, and enhanced trapping---clarifying the distinction between macroscopic isotropic softening and microstructural slip-band HELP+HEDE synergy.
+  \item \textbf{Closed-form Modified Paris' Law and ASME B31.12 RUL margins:} We distill the PDE campaign into a pivoted Modified Paris' Law ($R^2 = 0.999$) with an analytical chain-rule explanation of the Stage~IIb Paris exponent trough, demonstrating on a 36-inch API 5L X52 pipeline ($0.60\,\mathrm{SMYS}$) that ASME Code Case 2938 is $1.88\times$ conservative under daily demand cycling and up to $6.25\times$ conservative under faster operational swings.
+\end{enumerate}
+
+We confirm that this manuscript is original, has not been published previously, and is not under consideration elsewhere. All authors have approved the manuscript and agree with its submission to \textit{Engineering Fracture Mechanics}. The authors declare no competing financial or personal interests. All FEniCSx simulation scripts, digitized NIST benchmark datasets, and verification tests are openly archived for full reproducibility.
+
+Thank you for your time and consideration. We look forward to your editorial evaluation.
+
+\vspace{6pt}
+Sincerely,
+
+\textbf{Kingsley C. Nwokebirinwa} (on behalf of both authors)\\
+Weierstrass Institute for Applied Analysis and Stochastics (WIAS) \& Technische Universit\"{a}t Berlin\\
+Berlin, Germany
+
+\end{document}

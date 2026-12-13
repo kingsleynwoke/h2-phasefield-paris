@@ -1,0 +1,99 @@
+\documentclass[tikz,border=4pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{mathptmx}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,calc}
+
+\definecolor{efmNavy}{HTML}{163A5F}
+\definecolor{efmBlue}{HTML}{1F4E79}
+\definecolor{efmLightBlue}{HTML}{F0F6FC}
+\definecolor{efmAmber}{HTML}{B45309}
+\definecolor{efmLightAmber}{HTML}{FEF8EE}
+\definecolor{efmGreen}{HTML}{1B6B43}
+\definecolor{efmLightGreen}{HTML}{EEF8F2}
+\definecolor{efmRed}{HTML}{B82020}
+\definecolor{efmSlate}{HTML}{2D3748}
+\definecolor{efmBorder}{HTML}{CBD5E1}
+
+\begin{document}
+\begin{tikzpicture}[
+  >=Stealth,
+  font=\sffamily,
+  card/.style={draw=#1!65, fill=#1!6, line width=0.9pt, rounded corners=4pt},
+  hdr/.style={fill=#1, text=white, font=\footnotesize\bfseries, rounded corners=2.5pt, inner xsep=6pt, inner ysep=3.2pt, align=center}
+]
+  % Overall canvas (20.4 cm x 8.4 cm -> clean ~2.43:1 Elsevier ScienceDirect Graphical Abstract ratio)
+  \fill[white] (0,0) rectangle (20.4,8.4);
+
+  % ==================== TOP BANNER ====================
+  \fill[efmNavy, rounded corners=3pt] (0.15,7.55) rectangle (20.25,8.28);
+  \node[text=white, font=\small\bfseries, anchor=west] at (0.38,7.92)
+    {Coupled Chemo-Elastoplastic Phase-Field Modeling of Hydrogen-Assisted Fatigue in API 5L Steels};
+  \node[text=white!90, font=\scriptsize\bfseries, anchor=east] at (20.02,7.92)
+    {ASTM E647 C(T) \textbullet\ $p_{\mathrm{H}_2}=5.5$ MPa \textbullet\ $R=0.5$};
+
+  % ==================== CARD 1: COUPLED PHYSICS ====================
+  \draw[card=efmBlue] (0.15,0.18) rectangle (6.45,7.32);
+  \node[hdr=efmBlue, minimum width=5.95cm] at (3.30,6.96) {1. Coupled FEniCSx Crack-Tip Physics};
+
+  % Embedded real vector multi-field crack-tip contours
+  \node[draw=efmBorder, fill=white, inner sep=1.5pt, rounded corners=2pt] at (3.30,4.82)
+    {\includegraphics[width=5.85cm]{figures/fig2_multifield_regimes.pdf}};
+  \node[font=\tiny\bfseries, text=efmSlate] at (3.30,3.26)
+    {Matched Cycle 12 contours: $d$, $c_L/c_{\mathrm{env}}$, $\sigma_h$, $\bar{\varepsilon}^p$ (Starved $\to$ Saturated)};
+
+  % Physics badges
+  \node[draw=efmBlue!45, fill=white, rounded corners=2.5pt, text width=5.75cm, align=left, font=\scriptsize, inner sep=4pt] at (3.30,1.62) {%
+    \textcolor{efmBlue}{\textbf{$\blacktriangleright$}} \textbf{Mechanics:} Miehe split + $J_2$ radial return + HELP\\
+    \textcolor{efmRed}{\textbf{$\blacktriangleright$}} \textbf{Transport:} $\nabla\sigma_h$ drift + Oriani traps ($N_T$) + moving BC\\
+    \textcolor{efmAmber}{\textbf{$\blacktriangleright$}} \textbf{Fracture:} Langmuir--McLean HEDE + Carrara ($p_{\mathrm{fat}}=1.25$)\\
+    \textcolor{efmGreen}{\textbf{$\blacktriangleright$}} \textbf{Control:} Compliance-feedback constant-$\Delta P$ C(T)
+  };
+
+  % Connector Arrow 1 -> 2
+  \draw[->, line width=2.2pt, efmNavy!85] (6.52,3.85) -- (7.02,3.85);
+
+  % ==================== CARD 2: VALIDATION, COLLAPSE & ABLATION ====================
+  \draw[card=efmAmber] (7.10,0.18) rectangle (13.30,7.32);
+  \node[hdr=efmAmber, minimum width=5.85cm] at (10.20,6.96) {2. Blind Validation, $\Pi$ Collapse \& Ablation};
+
+  % Embedded real vector Damkohler S-curve (exact Panel (a) of fig4_regime_map.pdf)
+  \node[draw=efmBorder, fill=white, inner sep=2pt, rounded corners=2pt] at (10.20,4.68)
+    {\includegraphics[height=3.55cm, trim=0cm 0cm 19.3cm 0cm, clip]{figures/fig4_regime_map.pdf}};
+
+  % Key quantitative highlights
+  \node[draw=efmAmber!50, fill=white, rounded corners=2.5pt, text width=5.65cm, align=left, font=\scriptsize, inner sep=4pt] at (10.20,1.55) {%
+    \textcolor{efmAmber}{\textbf{$\blacktriangleright$}} \textbf{Blind API 5L X70:} Matches NIST 5.5 MPa scatter\\
+    \textcolor{efmBlue}{\textbf{$\blacktriangleright$}} \textbf{Universal Collapse:} $1.44\times\to 12.1\times$ ($\Pi\in[0.036, 3600]$)\\
+    \textcolor{efmRed}{\textbf{$\blacktriangleright$}} \textbf{HEDE Drives:} $+151\%$ to $+129\%$ signed $\mathrm{H}_2$ share\\
+    \textcolor{efmGreen}{\textbf{$\blacktriangleright$}} \textbf{Continuum $J_2$ HELP:} Shields tip by $21\%$--$32\%$
+  };
+
+  % Connector Arrow 2 -> 3
+  \draw[->, line width=2.2pt, efmNavy!85] (13.37,3.85) -- (13.87,3.85);
+
+  % ==================== CARD 3: MODIFIED PARIS' LAW & RUL ====================
+  \draw[card=efmGreen] (13.95,0.18) rectangle (20.25,7.32);
+  \node[hdr=efmGreen, minimum width=5.95cm] at (17.10,6.96) {3. Modified Paris' Law \& ASME B31.12 RUL};
+
+  % Embedded real vector Modified Paris fit (exact Panel (a) of fig6_modified_paris.pdf)
+  \node[draw=efmBorder, fill=white, inner sep=2pt, rounded corners=2pt] at (17.10,4.90)
+    {\includegraphics[height=3.15cm, trim=0cm 0cm 19.6cm 0cm, clip]{figures/fig6_modified_paris.pdf}};
+
+  % Closed-form formula box
+  \node[draw=efmGreen!55, fill=efmLightGreen, rounded corners=2.5pt, text width=5.75cm, align=center, font=\scriptsize, inner sep=3.5pt] at (17.10,2.78) {%
+    $\displaystyle\frac{da}{dN}(\Delta K,\Pi) = C_{\mathrm{piv}}(\Pi)\!\left(\frac{\Delta K}{\Delta K_0}\right)^{\!m_{\mathrm{eff}}(\Pi)}$
+    \quad\textbf{($R^2 = 0.999$)}
+  };
+
+  % 36-inch pipeline RUL summary box
+  \node[draw=efmGreen!50, fill=white, rounded corners=2.5pt, text width=5.75cm, align=left, font=\scriptsize, inner sep=4pt] at (17.10,1.22) {%
+    \textbf{36-inch API 5L X52 Pipeline} ($0.60\,\mathrm{SMYS}$, $a=2.5\to 4.0$ mm):\\
+    \textcolor{efmSlate}{\textbf{\textbullet}} ASME Code Case 2938 (freq.-blind): \textbf{718 cycles}\\
+    \textcolor{efmRed}{\textbf{\textbullet}} Daily ($1.16\times 10^{-5}$ Hz): \textbf{1,347 cycles ($1.88\times$ ASME)}\\
+    \textcolor{efmGreen}{\textbf{\textbullet}} Fast ($1.0$ Hz): \textbf{4,488 cycles ($6.25\times$ ASME)}
+  };
+\end{tikzpicture}
+\end{document}

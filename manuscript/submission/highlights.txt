@@ -1,0 +1,5 @@
+- Coupled FEniCSx chemo-elastoplastic phase-field fatigue model for API 5L steels.
+- Blind API 5L X70 prediction matches digitized NIST 5.5 MPa H2 scatter data.
+- Multi-grade acceleration collapses across five decades of Damkohler number Pi.
+- Homogeneous J2 HELP yield softening shields the macro-crack tip by 21%–32%.
+- Closed-form Modified Paris' Law (R^2=0.999) quantifies ASME B31.12 RUL margins.
