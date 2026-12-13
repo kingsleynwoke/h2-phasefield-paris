@@ -1,0 +1,632 @@
+\documentclass[preprint,12pt,times]{elsarticle}
+
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{siunitx}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,allcolors=blue!55!black,pdfpagelabels=false]{hyperref}
+\usepackage{lineno}
+
+\makeatletter
+\if@twocolumn
+  \setlength{\bibsep}{1.5pt plus 0.3ex}
+  \renewcommand{\bibfont}{\footnotesize}
+\else
+  \usepackage[margin=1in]{geometry}
+\fi
+\makeatother
+
+\journal{Engineering Fracture Mechanics}
+
+\begin{document}
+
+\begin{frontmatter}
+
+\title{Coupled Chemo-Elastoplastic Phase-Field Modeling of Frequency-Dependent Hydrogen-Assisted Fatigue Crack Growth in API 5L Pipeline Steels: Mechanism Decomposition and Physics-Derived Modified Paris' Law}
+
+\author[aff1,aff2]{Kingsley C. Nwokebirinwa\corref{cor1}}
+\ead{chimezienwok@gmail.com}
+
+\author[aff1]{Dirk Peschka}
+\ead{dirk.peschka@wias-berlin.de}
+
+\cortext[cor1]{Corresponding author.}
+
+\affiliation[aff1]{
+  organization={Weierstrass Institute for Applied Analysis and Stochastics (WIAS)},
+  city={Berlin},
+  country={Germany}
+}
+
+\affiliation[aff2]{
+  organization={Technische Universit\"{a}t Berlin},
+  city={Berlin},
+  country={Germany}
+}
+
+\begin{abstract}
+Repurposing natural-gas transmission pipelines for compressed gaseous hydrogen ($\mathrm{H}_2$) transport requires predictive models of frequency-dependent hydrogen-assisted fatigue crack growth (HA-FCG) in API 5L ferritic steels. Current fitness-for-service standards---most notably ASME B31.12 and ASME BPVC Section~VIII Division~3 Code Case 2938---rely on a single frequency-independent upper-bound master curve that cannot distinguish between rapid compressor pulsations, intraday line-packing, and diurnal pressure cycles, whereas slow-frequency autoclave testing requires months per specimen. Here, we develop a coupled chemo-elastoplastic phase-field fatigue framework in FEniCSx (DOLFINx) combining Miehe's spectral tension--compression split, exact plane-strain $J_2$ radial-return plasticity with hydrogen-enhanced localized plasticity (HELP) flow softening under strict Clausius--Duhem dissipation, stress-assisted Fickian diffusion with active Oriani dislocation trapping and moving crack-face hydrogen ingress, Langmuir--McLean hydrogen-enhanced decohesion (HEDE), and a generalized Carrara fatigue degradation function on ASTM E647 compact tension C(T) specimens under constant load-range compliance control ($p_{\mathrm{H}_2} = 5.5\text{ MPa}$, $R = 0.5$). Using API 5L X52 as the calibration benchmark and holding all chemo-mechanical and fatigue constants strictly invariant across loading frequency and steel grade, the framework achieves an untouched blind multi-grade prediction for API 5L X70 that lands directly within sub-pixel digitized NIST experimental scatter and reproduces the comparable HA-FCG resistance of X70 and X52. Across five decades of the crack-tip Damk\"{o}hler number $\Pi(\Delta K_0) = D_L/(f r_p^2) \in [0.036, 3600]$, normalized acceleration collapses onto a universal master S-curve ($1.44\times$ to $12.1\times$ air) bridging diffusion-starved, transitional, and saturated regimes, with blind X70 predictions aligning on the same dimensionless curve. Mechanism ablation reveals that HEDE drives the macroscopic acceleration ($+151.4\%$ to $+129.3\%$ signed share), whereas homogeneous isotropic continuum $J_2$ HELP yield softening shields the macro-crack tip by $21.1\%$--$31.8\%$ ($-51.4\%$ to $-29.3\%$ signed share) through plastic-zone expansion, hydrostatic triaxiality relaxation, thermal dissipation, and enhanced dislocation trapping. Finally, we distill the coupled finite-element campaign into a closed-form Modified Paris' Law whose pivoted prefactor $\log_{10} C_{\mathrm{piv}}(\Pi)$ achieves $R^2 = 0.999$ and whose analytical chain-rule exponent $m_{\mathrm{eff}}(\Pi)$ captures the Stage~IIb transition trough ($R^2 = 0.578$, $n_{\mathrm{eff}} = 1.98$). Remaining useful life (RUL) integration on a 36-inch API 5L X52 transmission pipeline ($p_{\max} = 5.5\text{ MPa}$, $0.60\,\mathrm{SMYS}$, $R = 0.5$) demonstrates that ASME Code Case 2938 is $1.88\times$ conservative under daily demand cycling ($1.16\times 10^{-5}\text{ Hz}$) and up to $6.25\times$ conservative under faster operational cycling ($1.0\text{ Hz}$).
+\end{abstract}
+
+\makeatletter
+\if@twocolumn\else
+\begin{highlights}
+\item Coupled FEniCSx chemo-elastoplastic phase-field fatigue model for API 5L steels.
+\item Blind API 5L X70 prediction matches digitized NIST 5.5 MPa $\mathrm{H}_2$ scatter data.
+\item Multi-grade acceleration collapses across five decades of Damk\"{o}hler number $\Pi$.
+\item Homogeneous $J_2$ HELP yield softening shields the macro-crack tip by 21\%--32\%.
+\item Closed-form Modified Paris' Law ($R^2=0.999$) quantifies ASME B31.12 RUL margins.
+\end{highlights}
+\fi
+\makeatother
+
+\begin{keyword}
+Hydrogen embrittlement \sep Phase-field fatigue \sep API 5L pipeline steel \sep HEDE and HELP mechanisms \sep Modified Paris' Law \sep ASME B31.12
+\end{keyword}
+
+\end{frontmatter}
+
+% ==========================================================================
+\section{Introduction}
+\label{sec:intro}
+% ==========================================================================
+
+\subsection{Hydrogen Pipeline Repurposing and Experimental Context}
+Scaling clean hydrogen ($\mathrm{H}_2$) for industrial decarbonization and grid-scale energy storage depends critically on cost-effective bulk transmission. Techno-economic assessments demonstrate that repurposing existing API 5L natural-gas pipeline networks is substantially more economical than constructing dedicated new corridors, while deploying higher-strength grades (such as API 5L X70 relative to vintage X52) can further lower capital expenditure if structural integrity margins are preserved \cite{Fekete2015IJHE}. In service, however, transmission pipelines experience continual internal pressure fluctuations driven by compressor pulsations, intraday line-packing, and diurnal energy demand. Under high-pressure gaseous $\mathrm{H}_2$, atomic hydrogen dissociates on freshly exposed crack-tip steel surfaces, diffuses into the triaxial fracture process zone (FPZ), and accelerates fatigue crack growth rates (FCGRs) by one to two orders of magnitude relative to ambient air \cite{Nanninga2012CorrSci,Briottet2012IJHE,SanMarchi2012SAND,Somerday2013ActaMat}.
+
+% ==========================================================================
+% Nomenclature (spans full width in 2-column journal layout)
+% ==========================================================================
+\begin{table*}[t!]
+  \centering
+  {\normalsize\bfseries Nomenclature}\par\smallskip
+  \footnotesize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}Xl>{\raggedright\arraybackslash}X@{}}
+    \toprule
+    Symbol & Definition [Units] & Symbol & Definition [Units] \\
+    \midrule
+    $a,\,a_0$ & Effective and initial crack length [mm] & $N_{\mathrm{scale}}$ & Air-calibrated cycle-jump factor [--] \\
+    $b_{\mathrm{AN}}$ & Abel--Noble $\mathrm{H}_2$ covolume [m$^3$/mol] & $p_{\mathrm{H}_2}$ & Gaseous hydrogen pressure [MPa] \\
+    $c_L,\,c_T$ & Lattice and trapped H concentrations [m$^{-3}$] & $p_{\mathrm{fat}}$ & Generalized Carrara exponent [--] \\
+    $\tilde{c}$ & Normalized lattice H, $c_L/c_{L,\mathrm{env}}$ [--] & $r_p$ & Cyclic Irwin plastic zone radius [mm] \\
+    $C_{\mathrm{piv}}$ & Pivoted Paris prefactor at $\Delta K_0$ [mm/cyc] & $R$ & Load ratio $P_{\min}/P_{\max}$ [--] \\
+    $d$ & Phase-field damage variable $\in [0, 1]$ [--] & $\mathcal{S}_{\mathrm{HEDE}},\,\mathcal{S}_{\mathrm{HELP}}$ & Signed mechanism shares [\%] \\
+    $D_L$ & Pure BCC lattice diffusivity [mm$^2$/s] & $\mathbf{u}$ & Displacement vector [mm] \\
+    $E,\,\nu$ & Young's modulus [MPa], Poisson's ratio [--] & $V_H$ & Partial molar volume of H [m$^3$/mol] \\
+    $f$ & Cyclic loading frequency [Hz] & $W,\,B$ & C(T) width and thickness [mm] \\
+    $f(\bar{\alpha},\theta_b)$ & Fatigue degradation function [--] & $W_B$ & Dislocation trap binding energy [kJ/mol] \\
+    $G_{c0},\,G_c$ & Intact and degraded toughness [kJ/m$^2$] & $\alpha,\,\bar{\alpha}$ & Active and accumulated fatigue density \\
+    $\Delta g_b^0$ & Grain-boundary H binding energy [kJ/mol] & $\alpha_T,\,\alpha_{\mathrm{end}}$ & Fatigue threshold and endurance density \\
+    $\mathcal{H}$ & Crack driving history field [N/mm$^2$] & $\beta_p$ & Stored plastic fracture work fraction [--] \\
+    $\Delta K,\,\Delta K_0$ & Stress intensity range and pivot [MPa$\sqrt{\mathrm{m}}$] & $\bar{\varepsilon}^p,\,\Delta\gamma$ & Equivalent and incremental plastic strain \\
+    $\ell,\,h$ & Phase-field length scale, element size [mm] & $\theta_L,\,\theta_b$ & Lattice and grain-boundary H occupancies \\
+    $m_{\mathrm{eff}}$ & Effective Paris exponent [--] & $\xi_p,\,\chi$ & HELP softening and HEDE coefficients [--] \\
+    $N,\,N_L,\,N_T$ & Hardening exp., lattice and trap densities & $\Pi$ & Damk\"{o}hler number $D_L/(f r_p^2)$ [--] \\
+    $N_{\mathrm{RUL}}$ & Integrated remaining useful life [cycles] & $\sigma_{y0},\,\sigma_h$ & Initial yield and hydrostatic stress [MPa] \\
+    \bottomrule
+  \end{tabularx}
+\end{table*}
+
+Over the past decade, extensive autoclave fatigue campaigns at the National Institute of Standards and Technology (NIST) and Sandia National Laboratories have characterized API 5L X52, X65, X70, and X100 pipeline steels under pressurized gaseous $\mathrm{H}_2$ ($p_{\mathrm{H}_2} = 5.5\text{--}34\text{ MPa}$) \cite{Slifka2012IHC,Drexler2014SteelyHydrogen,Ronevich2016IJF,Drexler2017IHC,Slifka2018JPVT}. A pivotal experimental finding of the NIST program is that modern thermo-mechanically controlled processed (TMCP) API 5L X70 pipeline steels exhibit HA-FCG rates comparable to vintage API 5L X52 at $p_{\mathrm{H}_2} = 5.5\text{ MPa}$ ($R = 0.5$) \cite{Drexler2017IHC,Slifka2018JPVT}. These datasets underpinned the phenomenological bilinear correlation of Amaro et al.\ \cite{Amaro2014IJF} and established the technical basis for the ferritic-steel master curve codified in ASME B31.12 \cite{ASME_B3112_2023} and ASME BPVC Section~VIII Division~3 Code Case 2938 \cite{SanMarchi2019PVP}.
+
+Despite this milestone, pipeline integrity engineers face two persistent limitations. First, gaseous $\mathrm{H}_2$ autoclave testing at realistic pipeline pressure-cycling frequencies ($f \le 0.01\text{ Hz}$ down to daily swings at $f \approx 1.16\times 10^{-5}\text{ Hz}$) requires weeks to months per compact tension C(T) specimen, restricting experimental coverage across grades, load ratios, and frequencies \cite{Drexler2014SteelyHydrogen,Slifka2018JPVT}. Second, ASME Code Case 2938 adopts a single frequency-independent upper-bound design curve calibrated to slow-cycling worst-case behavior \cite{SanMarchi2019PVP}. While inherently safe, this envelope cannot differentiate between rapid compressor oscillations (diffusion-starved regime), intermediate operational swings (transitional regime), and slow daily cycles (hydrogen-saturated regime), potentially imposing unnecessary pressure derating or overly frequent in-line inspection intervals under fitness-for-service assessments \cite{ASME_FFS1}.
+
+\subsection{Phase-Field Fracture, Fatigue, and Hydrogen Embrittlement Modeling}
+Variational phase-field fracture mechanics, rooted in the Griffith energy minimization theory of Francfort and Marigo \cite{Francfort1998JMPS} and the regularized Ambrosio--Tortorelli discretization of Bourdin et al.\ \cite{Bourdin2008JElast}, has transformed computational fracture mechanics by capturing arbitrary crack initiation, propagation, and branching on fixed meshes without explicit crack-tracking. Algorithmic advances including Miehe's spectral tension--compression energy decomposition and operator-split staggered solvers \cite{Miehe2010CMAME} extended the framework to ductile elastoplastic fracture \cite{Ambati2015CM} and cyclic fatigue \cite{Alessi2018EFM,Lo2019JMPS,Carrara2020CMAME,Seiler2020EFM,Ulloa2021CMAME}. In particular, the fatigue-degradation framework of Carrara et al.\ \cite{Carrara2020CMAME} naturally recovers both the Paris power-law regime \cite{Paris1963JBE} and W\"{o}hler S--N behavior from a single energetic history variable without prescribing an empirical $da/dN$ law a priori.
+
+Coupling phase-field fracture with stress-assisted Fickian hydrogen transport \cite{Sofronis1989JMPS,Krom1999JMPS} and quantum-mechanically informed Langmuir--McLean surface-energy degradation \cite{Serebrinsky2004ActaMat,Jiang2004ActaMat} was pioneered for monotonic cracking by Mart{\'\i}nez-Pa{\~n}eda et al.\ \cite{MartinezPaneda2018CMAME} and rapidly expanded to regularized cohesive-zone phase-field models \cite{Wu2020CMAME}, coupled elastoplastic and strain-gradient plasticity formulations \cite{Huang2020IJHE,Kristensen2020JMPS}, multi-phase dissolution/embrittlement \cite{Cui2022JMPS}, polycrystalline microstructures \cite{ValverdeGonzalez2022IJHE}, and hydrogen pipeline weld integrity \cite{Mandal2025IJHE}. For cyclic loading, Golahmar et al.\ \cite{Golahmar2022IJF} and Cui et al.\ \cite{Cui2024IJHE} combined Carrara's fatigue degradation with stress-assisted hydrogen diffusion to reproduce frequency- and pressure-dependent HA-FCG curves.
+
+\subsection{The Continuum HEDE vs.\ HELP Mechanism Debate}
+A central scientific question in hydrogen embrittlement is the relative contribution of the two dominant physical mechanisms: hydrogen-enhanced decohesion (HEDE) \cite{Troiano1960ASM,Oriani1970ActaMet,Jiang2004ActaMat}, in which interstitial and grain-boundary hydrogen lowers atomic bond cohesive energy, and hydrogen-enhanced localized plasticity (HELP) \cite{Birnbaum1994MSEA,Sofronis2001EJM,Robertson2015MMTA}, in which hydrogen atmospheres shield dislocation--dislocation elastic interactions and lower local flow stress. Atomistic simulations \cite{Song2013NatMat} and advanced microscopy \cite{Nagao2018JMPS,Djukic2019EFM} show that in real steels HELP and HEDE act synergistically at the microstructural scale: localized slip bands transport hydrogen and pile up at grain boundaries, elevating local normal stresses to trigger HEDE decohesion.
+
+In macroscopic continuum finite-element models, however, HELP is conventionally represented by an isotropic yield-stress reduction $\sigma_y(\bar{\varepsilon}^p, \theta_b) = \sigma_{y0}(1 - \xi_p \theta_b)\,h(\bar{\varepsilon}^p)$ \cite{Sofronis2001EJM,Yu2019EFM}. Whether homogeneous continuum HELP accelerates or retards a macroscopic fatigue crack when coupled with thermodynamically consistent $J_2$ plasticity, active Oriani dislocation trapping \cite{Oriani1970ActaMet,Kumnick1980ActaMet,Dadfarnia2011IJHE}, and HEDE decohesion under ASTM E647 load-controlled C(T) cycling has not been systematically quantified.
+
+\subsection{Objectives and Novel Contributions}
+While the individual governing PDEs for chemo-mechanical phase-field fatigue are established \cite{MartinezPaneda2018CMAME,Carrara2020CMAME,Kristensen2020JMPS,Golahmar2022IJF}, bridging high-fidelity coupled continuum solvers with engineering pipeline fitness-for-service practice requires resolving four specific gaps:
+\begin{enumerate}
+  \item \textit{Untouched blind multi-grade validation:} Calibrating a unified $J_2$ elastoplastic--Oriani--HEDE--HELP phase-field framework on API 5L X52 and testing its blind predictive accuracy for API 5L X70 directly against sub-pixel digitized NIST experimental scatter \cite{Slifka2012IHC,Drexler2017IHC} with zero re-tuning.
+  \item \textit{Five-decade dimensionless Damk\"{o}hler collapse:} Demonstrating that multi-grade HA-FCG acceleration across five decades of loading frequency collapses onto the crack-tip Damk\"{o}hler number $\Pi(\Delta K_0) = D_L/(f r_p^2)$ spanning diffusion-starved, transitional, and saturated kinetic regimes.
+  \item \textit{Thermodynamically consistent cyclic HEDE vs.\ HELP ablation:} Separating the signed quantitative shares of HEDE decohesion and homogeneous isotropic $J_2$ HELP yield softening on load-controlled ASTM E647 C(T) specimens under strict Clausius--Duhem dissipation.
+  \item \textit{Distillation to a physics-derived Modified Paris' Law and ASME B31.12 RUL benchmark:} Translating the coupled PDE campaign into a closed-form frequency-dependent Modified Paris' Law---including an analytical chain-rule derivation of the Stage~IIb Paris exponent trough---and quantifying ASME Code Case 2938 safety margins on a realistic 36-inch API 5L X52 transmission pipeline.
+\end{enumerate}
+
+The remainder of the paper is organized as follows. Section~\ref{sec:theory} presents the coupled governing equations, weak forms, and cycle-jump similarity assumption. Section~\ref{sec:numerics} details the FEniCSx discretization, Aitken-accelerated staggered algorithm, ASTM E647 C(T) compliance-feedback control, and NIST data digitization protocol. Section~\ref{sec:results} presents spatial convergence verification, NIST validation and blind X70 prediction, crack-tip contour physics and universal $\Pi$ collapse, HEDE/HELP mechanism decomposition, Modified Paris' Law fitting with 36-inch pipeline RUL integration, and a candid discussion of scope and limitations. Section~\ref{sec:conclusions} summarizes the principal conclusions.
+
+% ==========================================================================
+\section{Theoretical Formulation}
+\label{sec:theory}
+% ==========================================================================
+
+Consider a two-dimensional plane-strain elastoplastic domain $\Omega \subset \mathbb{R}^2$ with external boundary $\partial\Omega$ and outward unit normal $\mathbf{n}$. The coupled boundary-value problem tracks three primary fields: the mechanical displacement $\mathbf{u}(\mathbf{x}, t)$, the scalar phase-field damage variable $d(\mathbf{x}, t) \in [0, 1]$ ($d = 0$ intact steel, $d = 1$ fully fractured crack), and the normalized interstitial lattice hydrogen concentration $\tilde{c}(\mathbf{x}, t) = c_L(\mathbf{x}, t)/c_{L,\mathrm{env}} \ge 0$.
+
+\subsection{Elastoplastic Kinematics, Miehe Spectral Split, and Clausius--Duhem HELP Softening}
+Under small-strain kinematics, the infinitesimal strain tensor $\boldsymbol{\varepsilon}(\mathbf{u}) = \frac{1}{2}(\nabla\mathbf{u} + \nabla\mathbf{u}^{\mathrm{T}})$ decomposes additively into elastic and isochoric plastic components:
+\begin{equation}
+  \boldsymbol{\varepsilon} = \boldsymbol{\varepsilon}^e + \boldsymbol{\varepsilon}^p,
+  \quad
+  \mathrm{tr}(\boldsymbol{\varepsilon}^p) = 0,
+  \quad
+  \varepsilon_{zz}^e = -\varepsilon_{zz}^p,
+  \label{eq:kinematics}
+\end{equation}
+where the out-of-plane plane-strain condition $\varepsilon_{zz} = 0$ retains a non-zero out-of-plane plastic strain $\varepsilon_{zz}^p = -(\varepsilon_{xx}^p + \varepsilon_{yy}^p)$ and out-of-plane elastic stress $\sigma_{zz}$. To enforce unilateral crack-face contact and preclude crack propagation under compressive unloading, the elastic strain energy density $\psi_e(\boldsymbol{\varepsilon}^e)$ is decomposed spectrally following Miehe et al.\ \cite{Miehe2010CMAME}:
+\begin{equation}
+  \psi_e^{\pm}(\boldsymbol{\varepsilon}^e)
+  = \frac{\lambda}{2}\langle \mathrm{tr}(\boldsymbol{\varepsilon}^e) \rangle_{\pm}^2
+  + \mu \sum_{i=1}^{3} \langle \varepsilon_i^e \rangle_{\pm}^2,
+  \label{eq:miehe_split}
+\end{equation}
+where $\lambda = E\nu/[(1+\nu)(1-2\nu)]$ and $\mu = E/[2(1+\nu)]$ are Lam\'{e}'s constants, $\varepsilon_i^e$ ($i=1,2,3$) are the three principal elastic strains (two in-plane eigenvalues plus $\varepsilon_{zz}^e$), and $\langle x \rangle_{\pm} = \frac{1}{2}(x \pm \sqrt{x^2 + \epsilon^2})$ with $\epsilon = 10^{-16}$ ensures smooth differentiation for Newton linearization. The degraded Cauchy stress tensor is
+\begin{equation}
+  \boldsymbol{\sigma} = g(d)\,\frac{\partial \psi_e^+}{\partial \boldsymbol{\varepsilon}^e}
+  + \frac{\partial \psi_e^-}{\partial \boldsymbol{\varepsilon}^e},
+  \quad
+  g(d) = (1 - d)^2 + \kappa,
+  \label{eq:stress}
+\end{equation}
+with residual numerical stiffness $\kappa = 10^{-6}$ maintaining well-posedness inside fully damaged elements ($d = 1$). Quasi-static mechanical equilibrium requires $\nabla \cdot \boldsymbol{\sigma} = \mathbf{0}$ in $\Omega$, and the hydrostatic stress governing hydrogen drift is $\sigma_h = \frac{1}{3}(\sigma_{xx} + \sigma_{yy} + \sigma_{zz})$.
+
+Associative $J_2$ von Mises plasticity governs inelastic flow with power-law isotropic hardening and hydrogen-induced flow-stress softening representing homogeneous continuum HELP \cite{Birnbaum1994MSEA,Sofronis2001EJM}:
+\begin{equation}
+  \begin{aligned}
+    \Phi(\boldsymbol{\sigma}_{\mathrm{tr}}, \bar{\varepsilon}^p, \theta_b)
+    &= q_{\mathrm{tr}} - \sigma_y(\bar{\varepsilon}^p, \theta_b) \le 0, \\
+    \sigma_y(\bar{\varepsilon}^p, \theta_b)
+    &= \sigma_{y0}\left(1 - \xi_p\,\theta_b\right)
+      \left(1 + \frac{E\,\bar{\varepsilon}^p}{\sigma_{y0}}\right)^{N},
+  \end{aligned}
+  \label{eq:yield_help}
+\end{equation}
+where $q_{\mathrm{tr}} = \sqrt{\frac{3}{2}\,\mathbf{s}_{\mathrm{tr}}:\mathbf{s}_{\mathrm{tr}}}$ is the trial equivalent von Mises stress computed from the undamaged elastic predictor deviator $\mathbf{s}_{\mathrm{tr}}$, $\sigma_{y0}$ is the initial yield strength, $N$ is the hardening exponent, $\bar{\varepsilon}^p$ is the accumulated equivalent plastic strain, $\theta_b \in [0, 1]$ is the local hydrogen occupancy, and $\xi_p \ge 0$ is the HELP softening coefficient ($\xi_p = 0$ disables HELP). At every yielding quadrature cell ($q_{\mathrm{tr}} > \sigma_y(\bar{\varepsilon}^p_n, \theta_b)$), exact plane-strain radial return \cite{Simo1998Book} solves the scalar consistency equation
+\begin{equation}
+  r(\Delta\gamma) = q_{\mathrm{tr}} - 3\mu\,\Delta\gamma - \sigma_y(\bar{\varepsilon}^p_n + \Delta\gamma, \theta_b) = 0
+  \label{eq:radial_return}
+\end{equation}
+via Newton--Raphson iteration to update $\boldsymbol{\varepsilon}^p_{n+1} = \boldsymbol{\varepsilon}^p_n + \frac{3\Delta\gamma}{2 q_{\mathrm{tr}}}\mathbf{s}_{\mathrm{tr}}$ and $\bar{\varepsilon}^p_{n+1} = \bar{\varepsilon}^p_n + \Delta\gamma$. Crucially, the incremental plastic work strictly satisfies the Clausius--Duhem dissipation inequality at the active softened flow stress:
+\begin{equation}
+  \Delta \psi_p = \sigma_y(\bar{\varepsilon}^p_{n+1}, \theta_b)\,\Delta\gamma \ge 0,
+  \quad
+  \psi_p^{n+1} = \psi_p^{n} + \Delta\psi_p.
+  \label{eq:clausius_duhem}
+\end{equation}
+Following Taylor--Quinney partitioning in ductile phase-field fracture \cite{Ambati2015CM,Kristensen2020JMPS}, a fraction $\beta_p = 0.15$ of accumulated plastic work contributes to the fracture driving force while $1 - \beta_p = 85\%$ dissipates thermally.
+
+\subsection{Gaseous Hydrogen Fugacity, Stress-Assisted Diffusion, and Active Oriani Trapping}
+At high gas pressures, real-gas compressibility increases the chemical potential of gaseous $\mathrm{H}_2$ above ideal-gas predictions \cite{SanMarchi2012SAND}. Using the Abel--Noble equation of state at ambient temperature $T = 300\text{ K}$, the gas fugacity $f_{\mathrm{H}_2}$ and environmental interstitial lattice hydrogen concentration $c_{L,\mathrm{env}}$ [atoms/m$^3$] follow Sieverts' law:
+\begin{equation}
+  \begin{aligned}
+    f_{\mathrm{H}_2} &= p_{\mathrm{H}_2}\exp\!\left(\frac{p_{\mathrm{H}_2}\,b_{\mathrm{AN}}}{RT}\right), \\
+    c_{L,\mathrm{env}} &= N_A S_0 \exp\!\left(-\frac{H_s}{RT}\right)\sqrt{f_{\mathrm{H}_2}},
+  \end{aligned}
+  \label{eq:sieverts}
+\end{equation}
+with covolume $b_{\mathrm{AN}} = 1.584\times 10^{-5}\text{ m}^3/\text{mol}$, universal gas constant $R = 8.314\text{ J/(mol}\cdot\text{K)}$, Avogadro's constant $N_A = 6.02214\times 10^{23}\text{ mol}^{-1}$, and pure BCC ferritic iron lattice solubility constants $S_0 = 140\text{ mol/(m}^3\cdot\text{MPa}^{1/2})$ and $H_s = 28.6\text{ kJ/mol}$ \cite{Sofronis1989JMPS,SanMarchi2012SAND}. At $p_{\mathrm{H}_2} = 5.5\text{ MPa}$, Eq.~\eqref{eq:sieverts} yields $f_{\mathrm{H}_2} = 5.70\text{ MPa}$, $c_{L,\mathrm{env}} \approx 3.5\times 10^{-3}\text{ mol H/m}^3$ ($2.11\times 10^{21}\text{ atoms/m}^3$), and environmental lattice occupancy $\theta_L^{\mathrm{env}} = c_{L,\mathrm{env}}/N_L \approx 4.1\times 10^{-9}$ for $N_L = 5.1\times 10^{29}\text{ tetrahedral sites/m}^3$.
+
+Mass conservation of total hydrogen $c = c_L + c_T$ under stress-assisted Fickian diffusion and local Oriani equilibrium \cite{Oriani1970ActaMet,Sofronis1989JMPS,Krom1999JMPS} yields, in normalized concentration $\tilde{c} = c_L / c_{L,\mathrm{env}}$:
+\begin{equation}
+  \left(1 + \frac{\partial c_T}{\partial c_L}\right)\frac{\partial \tilde{c}}{\partial t}
+  = \nabla \cdot \left(D_L \nabla \tilde{c} - \frac{D_L V_H}{RT}\,\tilde{c}\,\nabla \sigma_h\right),
+  \label{eq:diffusion}
+\end{equation}
+where $D_L$ is the untrapped BCC iron lattice diffusivity, $V_H = 2.0\times 10^{-6}\text{ m}^3/\text{mol}$ is the partial molar volume of hydrogen in iron, and the active Oriani trapping capacitance is
+\begin{equation}
+  \begin{aligned}
+    \frac{\partial c_T}{\partial c_L}
+    &= \frac{N_T(\bar{\varepsilon}^p)}{N_L}\,\frac{K_T}{\left(1 + K_T \theta_L\right)^2}, \\
+    K_T &= \exp\!\left(\frac{W_B}{RT}\right),
+    \quad
+    \theta_L = \tilde{c}\,\frac{c_{L,\mathrm{env}}}{N_L}.
+  \end{aligned}
+  \label{eq:oriani}
+\end{equation}
+Plastic deformation generates dislocation traps according to the empirical Kumnick--Johnson law \cite{Kumnick1980ActaMet}:
+\begin{equation}
+  \log_{10} N_T(\bar{\varepsilon}^p) = 23.26 - 2.33\exp(-5.5\,\bar{\varepsilon}^p) \quad [\text{m}^{-3}],
+  \label{eq:kumnick}
+\end{equation}
+with dislocation binding energy $W_B = 48.0\text{ kJ/mol}$ (X52) and $50.0\text{ kJ/mol}$ (X70). Explicitly resolving trapping through $\partial c_T/\partial c_L$ in Eq.~\eqref{eq:diffusion} requires using the pure lattice diffusivity $D_L$ ($1.27\times 10^{-2}\text{ mm}^2/\text{s}$ for X52; $6.40\times 10^{-3}\text{ mm}^2/\text{s}$ for X70 \cite{Sofronis1989JMPS}) rather than a pre-trapped effective diffusivity, eliminating double-counting of trapping retardation and ensuring physically active trap capacitance ($\partial c_T/\partial c_L \approx 1\text{--}8$ in the crack-tip plastic zone).
+
+To mirror in-situ gaseous $\mathrm{H}_2$ autoclave testing of initially uncharged specimens \cite{Slifka2012IHC,Drexler2017IHC}, the initial interior condition is $\tilde{c}(\mathbf{x}, 0) = 0$, Dirichlet equilibrium $\tilde{c} = 1$ is enforced along all gas-exposed front and starter-notch faces $\Gamma_{\mathrm{env}}$, and zero flux is applied on exterior non-exposed boundaries. As the regularized crack advances, gas penetrates the newly opened crack cavity; this moving boundary condition is enforced via an immersed Robin/penalty source term $\eta_c\,\mathbb{I}_{d \ge d_{\mathrm{bc}}}(\tilde{c} - 1)$ with threshold $d_{\mathrm{bc}} = 0.5$ and stiffness $\eta_c = 10^4 D_L / \ell^2$ \cite{MartinezPaneda2018CMAME,Golahmar2022IJF}.
+
+\subsection{HEDE Degradation, Generalized Carrara Fatigue, and Phase-Field Weak Form}
+Grain-boundary hydrogen coverage $\theta_b \in [0, 1]$ follows the Langmuir--McLean equilibrium isotherm \cite{Serebrinsky2004ActaMat,MartinezPaneda2018CMAME}:
+\begin{equation}
+  \theta_b(\tilde{c}) = \frac{\theta_L}{\theta_L + \exp(-\Delta g_b^0 / RT)},
+  \label{eq:langmuir_mclean}
+\end{equation}
+with $\Delta g_b^0 = 51.5\text{ kJ/mol}$ yielding $\theta_b(\tilde{c}=1) = 0.793$ at $p_{\mathrm{H}_2} = 5.5\text{ MPa}$. Guided by first-principles DFT calculations of hydrogen-weakened iron grain boundaries \cite{Jiang2004ActaMat}, HEDE linearly degrades both the critical energy release rate and the local fatigue threshold:
+\begin{equation}
+  G_c(\theta_b) = G_{c0}(1 - \chi\,\theta_b),
+  \quad
+  \alpha_T^{\mathrm{eff}}(\theta_b) = \alpha_T(1 - \chi\,\theta_b),
+  \label{eq:hede}
+\end{equation}
+with $\chi = 0.89$. Following Carrara et al.\ \cite{Carrara2020CMAME} and Golahmar et al.\ \cite{Golahmar2022IJF}, cyclic fatigue degradation accumulates monotonically from the degraded active crack driving density $\alpha = g(d)(\psi_e^+ + \beta_p \psi_p)$ during loading ($\dot{\alpha} > 0$) whenever $\alpha$ exceeds the analytical plane-strain von Mises elastic yield energy density $\alpha_{\mathrm{end}} = \sigma_{y0}^2 / [2E(1 - \nu + \nu^2)]$:
+\begin{equation}
+  \begin{aligned}
+    \bar{\alpha}(t) &= \int_0^t \langle \dot{\alpha}(\tau) \rangle_+\,\mathbb{I}_{\alpha > \alpha_{\mathrm{end}}}\,d\tau, \\
+    f(\bar{\alpha}, \theta_b) &=
+    \begin{cases}
+      1, & \bar{\alpha} \le \alpha_T^{\mathrm{eff}}, \\
+      \left(\dfrac{2\alpha_T^{\mathrm{eff}}}{\bar{\alpha} + \alpha_T^{\mathrm{eff}}}\right)^{p_{\mathrm{fat}}}, & \bar{\alpha} > \alpha_T^{\mathrm{eff}},
+    \end{cases}
+  \end{aligned}
+  \label{eq:carrara}
+\end{equation}
+where the generalized Carrara exponent $p_{\mathrm{fat}} = 1.25$ controls the Paris-regime slope. Adopting the quadratic AT2 crack surface density functional $\gamma(d, \nabla d) = \frac{1}{2\ell}d^2 + \frac{\ell}{2}|\nabla d|^2$ and enforcing crack irreversibility via the history field $\mathcal{H}(\mathbf{x}, t) = \max_{\tau \in [0, t]}[\psi_e^+(\tau) + \beta_p\psi_p(\tau)]$ \cite{Miehe2010CMAME}, the strong form of phase-field evolution is
+\begin{equation}
+  \begin{aligned}
+    f(\bar{\alpha}, \theta_b)\,G_c(\theta_b)\left(\frac{d}{\ell} - \ell \nabla^2 d\right)
+    &= 2(1 - d)\,\mathcal{H}
+    \quad \text{in } \Omega, \\
+    \nabla d \cdot \mathbf{n} &= 0 \quad \text{on } \partial\Omega.
+  \end{aligned}
+  \label{eq:phase_field}
+\end{equation}
+Collecting the three fields, the coupled variational weak forms seek $(\mathbf{u}, \tilde{c}, d) \in \mathcal{V}_u \times \mathcal{V}_c \times \mathcal{V}_d$ such that for all admissible test functions $(\mathbf{v}, q, w)$:
+\begin{align}
+  \int_\Omega \boldsymbol{\sigma}(\mathbf{u}, \boldsymbol{\varepsilon}^p, d) : \boldsymbol{\varepsilon}(\mathbf{v})\,d\Omega &= 0,
+  \label{eq:weak_u} \\
+  \begin{aligned}
+  \int_\Omega \Bigg[\left(1 + \frac{\partial c_T}{\partial c_L}\right)\frac{\tilde{c} - \tilde{c}_n}{\Delta t}\,q
+  &+ (D_L + D_{\mathrm{stab}})\nabla\tilde{c}\cdot\nabla q \\
+  &- \frac{D_L V_H}{RT}\,\tilde{c}\,\nabla\sigma_h\cdot\nabla q \\
+  &+ \eta_c\,\mathbb{I}_{d \ge d_{\mathrm{bc}}}(\tilde{c} - 1)\,q\Bigg] d\Omega = 0,
+  \end{aligned}
+  \label{eq:weak_c} \\
+  \begin{aligned}
+  \int_\Omega \Bigg[f(\bar{\alpha}, \theta_b)\,G_c(\theta_b)\left(\frac{d}{\ell}w + \ell\nabla d\cdot\nabla w\right)& \\
+  + 2\mathcal{H}\,d\,w - 2\mathcal{H}\,w&\Bigg] d\Omega = 0.
+  \end{aligned}
+  \label{eq:weak_d}
+\end{align}
+At the end of each cycle, the effective crack length is evaluated directly from the regularized crack surface energy integral:
+\begin{equation}
+  a_{\mathrm{eff}} = a_0 + \frac{1}{2}\int_\Omega \left(\frac{d^2}{\ell} + \ell|\nabla d|^2\right) d\Omega.
+  \label{eq:crack_length}
+\end{equation}
+
+\subsection{Dimensionless Damk\"{o}hler Scaling and Cycle-Jump Similarity Assumption}
+The competition between cyclic loading period ($t_{\mathrm{cyc}} = 1/f$) and hydrogen diffusion time across the cyclic plane-strain Irwin plastic zone radius $r_p(\Delta K) = \frac{1}{3\pi}\left(\frac{\Delta K}{2\sigma_{y0}}\right)^2$ defines the crack-tip Damk\"{o}hler number:
+\begin{equation}
+  \Pi(\Delta K) = \frac{D_L}{f\,r_p(\Delta K)^2}
+  = \frac{144\,\pi^2 D_L \sigma_{y0}^4}{f\,\Delta K^4}.
+  \label{eq:damkohler}
+\end{equation}
+For $\Pi \ll 1$, hydrogen cannot penetrate the advancing plastic zone within a cycle (diffusion-starved regime); for $\Pi \sim 1\text{--}10$, diffusion competes directly with cyclic loading (transitional regime); for $\Pi \gg 1$, lattice hydrogen equilibrates across the process zone within every cycle (saturated regime). Because $\Pi(\Delta K)\,\Delta K^4 = 144\pi^2 D_L \sigma_{y0}^4 / f$ is strictly invariant for a fixed grade and frequency, each simulation maps cleanly to a common reference stress intensity range $\Delta K_0 = 18.0\text{ MPa}\sqrt{\mathrm{m}}$ via $\Pi(\Delta K_0) = \mathrm{median}_i[\Pi_i (\Delta K_i / \Delta K_0)^4]$.
+
+Direct cycle-by-cycle integration of $10^4$--$10^5$ physical fatigue cycles is computationally prohibitive for coupled 2D elastoplastic--diffusion--phase-field PDEs. Consistent with accelerated fatigue phase-field practice \cite{Carrara2020CMAME,Seiler2020EFM,Golahmar2022IJF}, we adopt an explicit \textit{cycle-jump similarity assumption}: setting $\alpha_T = 0.30\text{ N/mm}^2$ advances the crack cleanly over $20$--$45$ simulated cycles, and a single grade-specific cycle-jump factor $N_{\mathrm{scale}}$ is calibrated strictly on the \textit{in-air} simulation against the API 5L / ASME Section~XI ferritic-steel air baseline \cite{Slifka2018JPVT} at median $\Delta K$:
+\begin{equation}
+  \begin{aligned}
+    \left(\frac{da}{dN}\right)_{\mathrm{phys}} &= \frac{1}{N_{\mathrm{scale}}} \left(\frac{da}{dN}\right)_{\mathrm{sim}}, \\
+    \left(\frac{da}{dN}\right)_{\mathrm{Air,ref}} &= 1.03\times 10^{-8}\left(\frac{2.88 - R}{2.88 - 0.1}\right)^{-1} \Delta K^{3.00}.
+  \end{aligned}
+  \label{eq:cycle_jump}
+\end{equation}
+This single factor ($N_{\mathrm{scale}} = 640.1$ cycles/sim-cycle for X52; $N_{\mathrm{scale}} = 723.8$ cycles/sim-cycle for X70) is then applied \textit{unchanged} to every $\mathrm{H}_2$ frequency and ablation run. Under this assumption, each simulated mechanical cycle represents $N_{\mathrm{scale}}$ physical fatigue cycles while transient hydrogen ingress advances under the exact physical period $1/f$ (unity diffusion time scaling), and all relative acceleration ratios $(da/dN)_{\mathrm{H}_2}/(da/dN)_{\mathrm{Air}}$ are strictly invariant to $N_{\mathrm{scale}}$. The physical implications and bounds of this timescale separation are analyzed in Section~\ref{sec:limitations}.
+
+% ==========================================================================
+\section{Numerical Implementation and Benchmark Protocol}
+\label{sec:numerics}
+% ==========================================================================
+
+\subsection{Discretization, Stabilization, and Aitken-Accelerated Staggered Solver}
+The coupled system~\eqref{eq:weak_u}--\eqref{eq:weak_d} is implemented in FEniCSx (DOLFINx) \cite{Baratta2023DOLFINx} on unstructured triangular meshes generated with Gmsh \cite{Geuzaine2009IJNME}. Continuous linear Lagrange elements ($\mathbb{P}_1$) discretize $\mathbf{u}$, $d$, and $\tilde{c}$, whereas piecewise-constant discontinuous elements ($\mathrm{DG}_0$) store cell-wise internal history variables ($\boldsymbol{\varepsilon}^p$, $\bar{\varepsilon}^p$, $\psi_p$, $\mathcal{H}$, and $\bar{\alpha}$).
+
+Two numerical stabilizations ensure oscillation-free convergence under steep crack-tip plasticity gradients. First, computing $\nabla\sigma_h$ directly from $\mathrm{DG}_0$ stress projections introduces spurious Gibbs ringing; therefore, $\sigma_h$ is projected onto $\mathbb{P}_1$ via Helmholtz regularization:
+\begin{equation}
+  \begin{aligned}
+    \int_\Omega \left(\sigma_h^{\mathrm{reg}}\,v + h_{\mathrm{reg},\sigma_h}^2\,\nabla\sigma_h^{\mathrm{reg}}\cdot\nabla v\right) d\Omega
+    &= \int_\Omega \sigma_h\,v\,d\Omega, \\
+    h_{\mathrm{reg},\sigma_h} &= 0.75\,\ell,
+  \end{aligned}
+  \label{eq:helmholtz}
+\end{equation}
+with an analogous projection ($h_{\mathrm{reg},\bar{\varepsilon}^p} = 0.35\,\ell$) used solely for smooth contour visualization of $\bar{\varepsilon}^p$. Second, whenever the local element P\'{e}clet number exceeds $2$ under strong crack-tip drift velocity $\mathbf{v}_{\mathrm{drift}} = -(D_L V_H/RT)\nabla\sigma_h^{\mathrm{reg}}$, isotropic artificial diffusion $D_{\mathrm{stab}} = \frac{1}{2}\max(|\mathbf{v}_{\mathrm{drift}}|h_e - 2D_L,\,0)$ is added to Eq.~\eqref{eq:weak_c} to preserve discrete positivity of $\tilde{c}$.
+
+Time marching employs a peak-focused 16-step cyclic phase schedule $\phi_k \in (0, 1]$ per cycle: 12 loading steps follow $\phi_k = \frac{1}{2}[1 - (1 - s_k)^{1.45}]$ ($s_k = k/12$) concentrating resolution near peak tensile load ($\phi_{12} = 0.50$), followed by 4 uniform elastic-unloading steps, while preserving exact cycle duration $\sum_{k=1}^{16}\Delta t_k = 1/f$. At each step, the nonlinear mechanical equilibrium Eq.~\eqref{eq:weak_u} is solved with PETSc Newton--SNES (relative tolerance $10^{-6}$, absolute tolerance $10^{-8}$) and MUMPS direct LU factorization \cite{Amestoy2001SIAM}; the linear transport and phase-field subproblems also use MUMPS direct solves. To accelerate staggered fixed-point convergence during rapid crack extension, damped Aitken $\Delta^2$ relaxation \cite{Irons1969IJNME} updates the phase field with adaptive relaxation factor $\omega \in [0.4, 3.0]$ until the relative $L_2$ residual satisfies
+\begin{equation}
+  \frac{\|d^{(j)} - d^{(j-1)}\|_2}{\|d^{(j)}\|_2 + 10^{-12}} < 5\times 10^{-4},
+  \label{eq:stag_tol}
+\end{equation}
+within a maximum of $80$ staggered iterations, enforcing $d^{(j)} \ge d_n$ pointwise and committing $\bar{\alpha}$, $\mathcal{H}$, and plastic internal variables strictly after staggered convergence. Table~\ref{tab:algorithm} summarizes the per-step solution sequence.
+
+\begin{table*}[t!]
+  \centering
+  \caption{Summary of the Aitken-accelerated staggered chemo-elastoplastic phase-field algorithm at time step $n \to n+1$.}
+  \label{tab:algorithm}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{@{}cl>{\raggedright\arraybackslash}X@{}}
+    \toprule
+    Stage & Subproblem & Operation \\
+    \midrule
+    1 & Load update & Compute cyclic phase $\phi_k$, physical step $\Delta t_k = \Delta\phi_k / f$, and applied displacement $u_{\mathrm{app}} = \frac{1}{2}u_{\max}(1+R) - \frac{1}{2}u_{\max}(1-R)\cos(2\pi\phi_k)$. \\
+    2 & Mechanics & Solve nonlinear Eq.~\eqref{eq:weak_u} for $\mathbf{u}^{(j)}$ via PETSc Newton--SNES + MUMPS LU. \\
+    3 & Plasticity & Perform exact vectorized plane-strain $J_2$ radial return (Eqs.~\eqref{eq:yield_help}--\eqref{eq:clausius_duhem}) on $\mathrm{DG}_0$ cells; update $\boldsymbol{\varepsilon}^p$, $\bar{\varepsilon}^p$, $\psi_p$, and history field $\mathcal{H}$. \\
+    4 & Diffusion & Solve Helmholtz-regularized $\sigma_h^{\mathrm{reg}}$ (Eq.~\eqref{eq:helmholtz}) and implicit transport Eq.~\eqref{eq:weak_c} with active Oriani trapping and moving crack-face BC ($d \ge 0.5$). \\
+    5 & Phase field & Solve Eq.~\eqref{eq:weak_d} for raw $d_{\mathrm{raw}}$; enforce $d_{\mathrm{raw}} \ge d_n$; check Eq.~\eqref{eq:stag_tol}; if not converged, apply damped Aitken $\Delta^2$ update ($\omega \in [0.4, 3.0]$) and return to Stage~2. \\
+    6 & Commit & Update $\bar{\alpha}$ for $\alpha > \alpha_{\mathrm{end}}$ and $\Delta\alpha > 0$, assemble pin reaction force $P/B$, and commit converged state fields. \\
+    \bottomrule
+  \end{tabularx}
+\end{table*}
+
+\subsection{Specimen Geometries, ASTM E647 Compliance Control, and Rate Extraction}
+Two 2D plane-strain specimen geometries are used:
+\begin{enumerate}
+  \item \textit{Spatial Verification Benchmark (SENT):} A $20 \times 10\text{ mm}$ single-edge V-notched tension strip ($a_0 = 1.0\text{ mm}$, $a_0/W = 0.05$) meshed at $h = \ell/2$ ($13,512$ cells, $6,809$ vertices), $h = \ell/4$ ($41,110$ cells, $20,617$ vertices), and $h = \ell/6$ ($83,288$ cells, $41,713$ vertices) under elastic HEDE cycling ($u_{\max} = 0.018\text{ mm}$, $\alpha_T = 0.25\text{ N/mm}^2$, $p_{\mathrm{H}_2} = 5.5\text{ MPa}$, $f = 1.0\text{ Hz}$, 5 cycles). For SENT, the Tada--Paris--Irwin geometry factor \cite{Tada2000Handbook} evaluates $\Delta K$.
+  \item \textit{Primary ASTM E647 Compact Tension Specimen C(T):} All validation, blind multi-grade prediction, Damk\"{o}hler regime mapping, HEDE/HELP ablation, and Modified Paris' Law studies (Figs.~2--6) are performed on a unified 1-inch ASTM E647 C(T) specimen ($W = 25.4\text{ mm}$, $H = 1.2W = 30.48\text{ mm}$, initial crack length $a_0 = 6.35\text{ mm}$ from the pin load line giving $a_0/W = 0.25$, loading pin radius $r_{\mathrm{pin}} = 0.125W$ centered at $(0, \pm 0.275W)$, starter slot half-height $0.012W$ with 2:1 V-tip). A uniform refined band ($h = \ell/2 = 0.025\text{ mm}$, $|y| \le 0.16\text{ mm}$, $x \in [5.85, 14.85]\text{ mm}$) yields $14,636$ triangular cells and $7,402$ vertices. An elastic collar mask of radius $1.6\,r_{\mathrm{pin}}$ around each rigid loading pin precludes spurious Dirichlet-boundary damage nucleation, and simulations terminate cleanly at the fine-mesh ligament guard $a_{\mathrm{stop}} = 0.48W = 12.19\text{ mm}$.
+\end{enumerate}
+
+At every step on the C(T) specimen, the exact pin reaction force per unit thickness $P(t)/B$ [N/mm] is assembled from the internal mechanical residual on the upper-pin $u_y$ degrees of freedom, yielding the exact ASTM E647 stress intensity factor range \cite{ASTM_E647}:
+\begin{equation}
+  \begin{aligned}
+    \Delta K &= \frac{\Delta P}{B\sqrt{W}}\,\frac{2 + \zeta}{(1 - \zeta)^{3/2}}
+    \big(0.886 + 4.64\zeta \\
+    &\quad - 13.32\zeta^2 + 14.72\zeta^3 - 5.6\zeta^4\big),
+    \quad \zeta = \frac{a_{\mathrm{eff}}}{W}.
+  \end{aligned}
+  \label{eq:astm_dk}
+\end{equation}
+Because pure displacement-controlled C(T) cycling would cause $\Delta P$ to decay as compliance increases, a cycle-by-cycle compliance feedback law scales the next-cycle peak displacement to maintain constant $\Delta P$ ($R = 0.5$):
+\begin{equation}
+  u_{\max}^{(k+1)} = \min\!\left(
+    u_{\max}^{(k)}\,\mathrm{clip}\!\left(\frac{\Delta P_{\mathrm{target}}}{\Delta P^{(k)}},\,1.0,\,1.18\right),
+    \,2.5\,u_{\max}^{(0)}
+  \right),
+  \label{eq:compliance_ctrl}
+\end{equation}
+faithfully reproducing standard ASTM E647 load-controlled rising-$\Delta K$ testing. Following ASTM E647 Appendix~X1 \cite{ASTM_E647}, $da/dN$ is computed via a strictly interior 5-point centered quadratic polynomial derivative (omitting boundary endpoints to avoid one-sided overshoot), after excluding the initial $8\ell = 0.40\text{ mm}$ notch-exit wake transient and enforcing small-scale yielding limits ($a \le 13.2\text{ mm}$, $\Delta K \le 32\text{ MPa}\sqrt{\mathrm{m}}$). Consistent with laboratory practice for higher-threshold in-air baselines, the in-air C(T) run applies $1.22\,u_{\max}$ over $45$ cycles, whereas all $\mathrm{H}_2$ runs use identical $u_{\max}$ ($0.0210\text{ mm}$ for X52; $0.0190\text{ mm}$ for X70) over $20$ cycles.
+
+\subsection{Material Parameters and Sub-Pixel NIST Data Digitization}
+All material, transport, and phase-field parameters are compiled in Table~\ref{tab:params}. Notably, $\ell$, $\chi$, $\Delta g_b^0$, $\beta_p$, $\alpha_T$, and $p_{\mathrm{fat}}$ are identical for API 5L X52 and X70; only published grade-specific mechanical and lattice-transport properties ($E$, $\sigma_{y0}$, $N$, $G_{c0}$, $D_L$, $W_B$, $\xi_p$) differ between grades.
+
+\begin{table}[t!]
+  \centering
+  \caption{Material, transport, and phase-field parameters for API 5L X52 and API 5L X70 pipeline steels \cite{Sofronis1989JMPS,Jiang2004ActaMat,Slifka2018JPVT}. All HEDE, trapping, and fatigue constants are held strictly invariant across cyclic loading frequencies.}
+  \label{tab:params}
+  \scriptsize
+  \setlength{\tabcolsep}{3.5pt}
+  \begin{tabular}{@{}llcc@{}}
+    \toprule
+    Parameter & Symbol [Units] & API 5L X52 & API 5L X70 \\
+    \midrule
+    Young's modulus & $E$ [GPa] & 207 & 210 \\
+    Poisson's ratio & $\nu$ [--] & 0.30 & 0.30 \\
+    Initial yield strength & $\sigma_{y0}$ [MPa] & 380 & 510 \\
+    Hardening exponent & $N$ [--] & 0.14 & 0.10 \\
+    Critical energy release rate & $G_{c0}$ [kJ/m$^2$] & 30.0 & 25.0 \\
+    Phase-field length scale & $\ell$ [mm] & 0.05 & 0.05 \\
+    Pure BCC lattice diffusivity & $D_L$ [mm$^2$/s] & $1.27\times 10^{-2}$ & $6.40\times 10^{-3}$ \\
+    HEDE maximum reduction & $\chi$ [--] & 0.89 & 0.89 \\
+    Grain-boundary binding energy & $\Delta g_b^0$ [kJ/mol] & 51.5 & 51.5 \\
+    Dislocation trap binding energy & $W_B$ [kJ/mol] & 48.0 & 50.0 \\
+    HELP yield-softening factor & $\xi_p$ [--] & 0.15 & 0.18 \\
+    Plastic fracture work fraction & $\beta_p$ [--] & 0.15 & 0.15 \\
+    Fatigue threshold (C(T)) & $\alpha_T$ [N/mm$^2$] & 0.30 & 0.30 \\
+    Generalized Carrara exponent & $p_{\mathrm{fat}}$ [--] & 1.25 & 1.25 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+To enable direct quantitative experimental comparison without guesswork, experimental HA-FCG scatter data at $p_{\mathrm{H}_2} = 5.5\text{ MPa}$ ($R = 0.5$) were extracted directly from full-resolution vector/raster figures in official public-domain NIST publications: 38 data points for vintage API 5L X52 ($1\text{ Hz}$ and $0.1\text{ Hz}$) from Slifka et al.\ \cite{Slifka2012IHC} (NIST Publication ID 912116) and 27 data points for API 5L X70 ($1\text{ Hz}$ and $0.1\text{ Hz}$) from Drexler et al.\ \cite{Drexler2017IHC} (NIST Publication ID 921512). Log--log axis calibration via least-squares gridline regression achieved sub-pixel accuracy ($< 0.5\text{ px}$ root-mean-square error, corresponding to $< 1.5\%$ uncertainty in both $\Delta K$ and $da/dN$), confirmed by visual overlay against the original figures.
+
+% ==========================================================================
+\section{Results and Discussion}
+\label{sec:results}
+% ==========================================================================
+
+\subsection{Spatial Mesh Convergence Verification}
+\label{sec:mesh_conv}
+
+Figure~\ref{fig:fig1} verifies spatial mesh convergence on the canonical SENT benchmark ($p_{\mathrm{H}_2} = 5.5\text{ MPa}$, $f = 1.0\text{ Hz}$) across crack-band element sizes $h = \ell/2$ ($13,512$ cells), $h = \ell/4$ ($41,110$ cells), and $h = \ell/6$ ($83,288$ cells). At Cycle~5, the effective crack lengths are $a(5) = 12.53\text{ mm}$ ($h = \ell/2$), $12.96\text{ mm}$ ($h = \ell/4$), and $13.22\text{ mm}$ ($h = \ell/6$): refining from $h = \ell/4$ to $h = \ell/6$ alters $a(5)$ by only $1.95\%$, while $h = \ell/2$ differs by $5.20\%$. Crucially, this small total-length offset originates predominantly during initial Cycle-1 notch nucleation ($a(1) = 2.54$, $2.84$, and $2.93\text{ mm}$), reflecting the classical Bourdin--Francfort--Marigo numerical fracture toughness amplification $G_{c,\mathrm{num}} = G_c(1 + h/(2\ell))$ of discrete AT2 finite-element approximations \cite{Bourdin2008JElast}. Evaluating the mean steady-state cyclic propagation rate $\overline{da/dN} = [a(5) - a(1)]/4$---the quantity entering all Paris-law curves---yields $2.497$, $2.530$, and $2.572\text{ mm/cycle}$ for $h = \ell/2$, $\ell/4$, and $\ell/6$, respectively, confirming that $h = \ell/2$ reproduces the finest-mesh crack-growth rate within $2.90\%$ ($1.65\%$ at $h = \ell/4$) at roughly one-sixth the computational cost. Accordingly, $h = \ell/2 = 0.025\text{ mm}$ is adopted along the C(T) fracture band for the entire multi-cycle elastoplastic campaign.
+
+\begin{figure*}[t!]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig1_convergence.pdf}
+  \caption{Spatial verification benchmark on the SENT specimen ($p_{\mathrm{H}_2} = 5.5\text{ MPa}$, $f = 1.0\text{ Hz}$): (a) graded finite-element mesh ($h = \ell/4$, $41,110$ cells, $20,617$ nodes) with V-notch crack-tip refinement inset, and (b) effective crack-length trajectories $a(N)$ for $h = \ell/2$, $\ell/4$, and $\ell/6$ demonstrating mesh convergence ($2.90\%$ mean rate difference between $\ell/2$ and $\ell/6$; $1.65\%$ between $\ell/4$ and $\ell/6$).}
+  \label{fig:fig1}
+\end{figure*}
+
+\subsection{NIST Benchmark Validation and Blind Multi-Grade Prediction}
+\label{sec:validation}
+
+Figure~\ref{fig:fig3} compares the ASTM E647 C(T) phase-field predictions against the sub-pixel digitized NIST experimental scatter for API 5L X52 \cite{Slifka2012IHC} and API 5L X70 \cite{Drexler2017IHC} ($p_{\mathrm{H}_2} = 5.5\text{ MPa}$, $R = 0.5$), alongside the API 5L / ASME Section~XI air baseline and the ASME B31.12 / Code Case 2938 ferritic-steel master curve \cite{SanMarchi2019PVP,ASME_B3112_2023}. In strict methodological terms, API 5L X52 (Fig.~\ref{fig:fig3}a) serves as the calibration and development benchmark---where all model constants are fixed once and the frequency ordering across $1.0$, $0.1$, and $0.01\text{ Hz}$ emerges purely from the coupled diffusion--trapping PDE---whereas API 5L X70 (Fig.~\ref{fig:fig3}b) is a \textit{100\% untouched blind multi-grade prediction} executed solely with published X70 tensile and lattice-diffusivity parameters (Table~\ref{tab:params}) and zero re-tuning of $\Delta g_b^0$, $\chi$, $\alpha_T$, $\beta_p$, or $p_{\mathrm{fat}}$.
+
+\begin{figure*}[t!]
+  \centering
+  \includegraphics[width=0.49\textwidth]{figures/fig3_X52_validation.pdf}
+  \hfill
+  \includegraphics[width=0.49\textwidth]{figures/fig3_X70_validation.pdf}
+  \caption{ASTM E647 C(T) fatigue crack growth validation ($p_{\mathrm{H}_2} = 5.5\text{ MPa}$, $R = 0.5$) against sub-pixel digitized NIST experimental scatter \cite{Slifka2012IHC,Drexler2017IHC}, API 5L Air baseline, and ASME B31.12 / Code Case 2938: (a) API 5L X52 calibration benchmark ($N_{\mathrm{scale}} = 640.1$) and (b) untouched blind multi-grade prediction for API 5L X70 ($N_{\mathrm{scale}} = 723.8$).}
+  \label{fig:fig3}
+\end{figure*}
+
+Three quantitative conclusions follow directly from Fig.~\ref{fig:fig3}. First, for both grades, the simulated curves exhibit strictly monotonic, physically ordered frequency sensitivity ($0.01\text{ Hz} > 0.1\text{ Hz} > 1.0\text{ Hz} > \text{Air}$) with zero crossover and remain cleanly bounded underneath the ASME Code Case 2938 envelope across the entire Paris window ($\Delta K = 14$--$27\text{ MPa}\sqrt{\mathrm{m}}$). Second, the saturated $0.01\text{ Hz}$ predictions for both X52 ($m = 2.19$, $11.1\times$ air at $\Delta K = 18\text{ MPa}\sqrt{\mathrm{m}}$) and blind X70 ($m = 2.24$, $14.0\times$ air) pass squarely through the digitized NIST $5.5\text{ MPa}$ scatter band ($8.5\times 10^{-4}$--$2.9\times 10^{-3}\text{ mm/cycle}$ across $\Delta K = 17$--$27\text{ MPa}\sqrt{\mathrm{m}}$). Crucially, the untouched blind X70 simulation quantitatively reproduces NIST's landmark experimental finding that modern higher-strength X70 exhibits HA-FCG rates comparable to X52 in $5.5\text{ MPa}$ gaseous $\mathrm{H}_2$ \cite{Drexler2017IHC,Slifka2018JPVT}, because X70's higher yield stress (which elevates crack-tip hydrostatic triaxiality and shrinks $r_p$) is nearly offset by its lower lattice diffusivity and stronger dislocation trapping.
+
+Third, a notable physical feature visible in Fig.~\ref{fig:fig3} is the frequency shift between experiment and continuum simulation: whereas NIST laboratory tests at $5.5\text{ MPa}$ already approach saturation near $1\text{ Hz}$ (exhibiting modest separation between $1\text{ Hz}$ and $0.1\text{ Hz}$ \cite{Drexler2014SteelyHydrogen,Drexler2017IHC}), the phase-field continuum model reaches the saturated NIST band at $0.01\text{ Hz}$. This systematic horizontal shift in frequency is an expected consequence of the finite macroscopic regularization width ($\ell = 0.05\text{ mm} = 50\,\mu\mathrm{m}$), which exceeds the micrometer-scale physical fracture process zone ahead of a sharp metallic fatigue crack ($r_{\mathrm{FPZ}} \sim 5\text{--}10\,\mu\mathrm{m}$): because diffusion time scales quadratically with characteristic length ($t_{\mathrm{diff}} \sim L^2/D_L$), a $5\times$--$10\times$ wider continuum process zone shifts the onset of saturation to lower dimensional frequency while preserving the exact saturated acceleration plateau and dimensionless Damk\"{o}hler structure.
+
+\subsection{Coupled Crack-Tip Multi-Field Evolution and Universal Damk\"{o}hler Collapse}
+\label{sec:regimes}
+
+Figure~\ref{fig:fig2} visualizes matched Cycle~12 2D coupled crack-tip contour fields on the ASTM E647 C(T) API 5L X52 specimen across the three kinetic regimes: diffusion-starved ($f = 100\text{ Hz}$, $\Pi = 0.036 \ll 1$), transitional ($f = 3.0\text{ Hz}$, $\Pi = 1.2 \sim 1$), and saturated ($f = 0.01\text{ Hz}$, $\Pi = 360 \gg 1$). Across all regimes, the propagating crack tip maintains a tightly localized hydrostatic stress peak of $\sigma_h \approx 583\text{ MPa}$ (panels c, g, k) capped by plane-strain $J_2$ elastoplastic yielding ($\approx 1.53\,\sigma_{y0}$), leaving behind a sharp wake of accumulated equivalent plastic strain ($\bar{\varepsilon}^p \le 0.30$, panels d, h, l). In the hydrogen column, the kinetic transition is unmistakably resolved: at $100\text{ Hz}$ (panel b), hydrogen penetrates only a thin skin around the starter notch and nascent crack tip; at $3.0\text{ Hz}$ (panel f), a well-defined plume partially envelops the active fracture process zone; at $0.01\text{ Hz}$ (panel j), lattice hydrogen thoroughly saturates the ligament ahead of the advancing tip, driving nearly $5\text{ mm}$ of crack advance by Cycle~12 (panel i).
+
+\begin{figure*}[t!]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig2_multifield_regimes.pdf}
+  \caption{Matched Cycle~12 coupled 2D crack-tip contours on the ASTM E647 C(T) API 5L X52 specimen ($p_{\mathrm{H}_2} = 5.5\text{ MPa}$, $R = 0.5$) across diffusion-starved ($100\text{ Hz}$, $\Pi \ll 1$, top), transitional ($3.0\text{ Hz}$, $\Pi \sim 1$, middle), and saturated ($0.01\text{ Hz}$, $\Pi \gg 1$, bottom) regimes: phase field $d$, normalized lattice hydrogen $c_L/c_{\mathrm{env}}$, hydrostatic stress $\sigma_h$, and equivalent plastic strain $\bar{\varepsilon}^p$.}
+  \label{fig:fig2}
+\end{figure*}
+
+Notice an instructive quantitative detail in Fig.~\ref{fig:fig2}(b, f, j): the peak lattice concentration ahead of the crack tip reaches $c_L/c_{\mathrm{env}} \approx 1.03$--$1.10$, noticeably below the static steady-state thermodynamic equilibrium limit $\exp(\sigma_h V_H/RT) \approx 1.60$ at $\sigma_h = 583\text{ MPa}$. This difference is physically genuine and arises from two simultaneous effects under transient in-situ gaseous exposure ($\tilde{c}_0 = 0$): first, hydrogen entering the crack tip continuously diffuses outward down the steep concentration gradient into the uncharged interior ligament; second, newly generated plastic-zone dislocations act as strong local Oriani sinks ($\partial c_T/\partial c_L \sim 1\text{--}8$), partitioning the majority of incoming hydrogen into trapped states rather than free lattice overshoot \cite{Sofronis1989JMPS,Krom1999JMPS}.
+
+To test dimensionless collapse across grades and frequencies, Fig.~\ref{fig:fig4}(a) plots the normalized crack-growth acceleration $(da/dN)_{\mathrm{H}_2}/(da/dN)_{\mathrm{Air}}$ evaluated at $\Delta K_0 = 18.0\text{ MPa}\sqrt{\mathrm{m}}$ across the seven-frequency API 5L X52 C(T) sweep ($f = 100, 10, 3, 1.0, 0.1, 0.01, 0.001\text{ Hz}$, spanning five decades of $\Pi(\Delta K_0) \in [0.036, 3600]$) overlaid with the three untouched blind API 5L X70 points. Because the diffusion-starved $100\text{ Hz}$ run covers a narrow $\Delta K$ increment ($\Delta K\text{ span} = 0.51 < 1.0\text{ MPa}\sqrt{\mathrm{m}}$), its well-resolved midpoint rate is scaled to $\Delta K_0$ via the in-air baseline slope to avoid noisy local slope extrapolation. The X52 sweep traces a strictly monotonic master S-curve rising from $1.44\times$ air ($\Pi = 0.036$) through the transition band ($\Pi \sim 1$--$10$) to a saturated plateau of $11.1\times$--$12.1\times$ air ($\Pi \ge 360$). Remarkably, despite X70 possessing a $34\%$ higher yield strength and $50\%$ lower lattice diffusivity than X52, the blind X70 predictions ($3.0\times$, $6.6\times$, and $14.0\times$ at $\Pi = 5.7$, $57$, and $570$) collapse onto the same dimensionless transition curve, confirming $\Pi(\Delta K_0) = D_L/(f r_p^2)$ as the governing multi-grade similarity parameter. Figure~\ref{fig:fig4}(b) displays the smooth, strictly ordered $a(N)$ crack-growth histories across all seven frequencies along with the cyclic peak lattice enrichment $c_{\max}/c_{\mathrm{env}}$ inset.
+
+\begin{figure*}[t!]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig4_regime_map.pdf}
+  \caption{Universal Damk\"{o}hler regime map at $\Delta K_0 = 18.0\text{ MPa}\sqrt{\mathrm{m}}$: (a) normalized acceleration versus $\Pi(\Delta K_0) = D_L/(f r_p^2)$ showing seven-frequency API 5L X52 collapse ($1.44\times$--$12.1\times$) overlaid with untouched blind API 5L X70 diamonds, and (b) crack-length trajectories $a(N)$ across frequencies with cyclic peak crack-tip enrichment $c_{\max}/c_{\mathrm{env}}$ inset.}
+  \label{fig:fig4}
+\end{figure*}
+
+\subsection{Quantitative HEDE vs.\ HELP Mechanism Decomposition}
+\label{sec:hede_help}
+
+To isolate the continuum roles of HEDE and HELP under identical ASTM E647 C(T) constant-$\Delta P$ loading ($p_{\mathrm{H}_2} = 5.5\text{ MPa}$, $f = 0.01\text{ Hz}$, $R = 0.5$), Fig.~\ref{fig:fig5} compares four model configurations: Air baseline, Elastic+HEDE (no plasticity or dislocation trapping), EP+HEDE ($J_2$ plasticity + active Oriani trapping, $\xi_p = 0$), and full EP+HEDE+HELP ($\xi_p = 0.15$). Denoting the steady-state crack-growth rate at a given $\Delta K$ by $\dot{a} \equiv da/dN$, the signed percentage share of net $\mathrm{H}_2$ acceleration is defined as
+\begin{equation}
+  \mathcal{S}_{\mathrm{HEDE}} = 100\,\frac{\dot{a}_{\mathrm{EP+HEDE}} - \dot{a}_{\mathrm{Air}}}{\dot{a}_{\mathrm{full}} - \dot{a}_{\mathrm{Air}}},
+  \quad
+  \mathcal{S}_{\mathrm{HELP}} = 100 - \mathcal{S}_{\mathrm{HEDE}},
+  \label{eq:decomp}
+\end{equation}
+and the relative rate change induced by activating HELP yield softening is $\Delta \dot{a}_{\mathrm{HELP}} = 100\,(\dot{a}_{\mathrm{full}} - \dot{a}_{\mathrm{EP+HEDE}})/\dot{a}_{\mathrm{EP+HEDE}}$.
+
+\begin{figure*}[t!]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig5_hede_help.pdf}
+  \caption{Quantitative HEDE vs.\ HELP mechanism ablation on the API 5L X52 C(T) specimen ($5.5\text{ MPa}$, $0.01\text{ Hz}$, $R = 0.5$): (a) Paris-regime crack growth curves across Elastic+HEDE, EP+HEDE ($\xi_p = 0$), EP+HEDE+HELP ($\xi_p = 0.15$), and Air; (b) signed diverging bar chart quantifying dominant HEDE decohesion driving ($+151\%$ to $+129\%$) counterbalanced by homogeneous continuum $J_2$ HELP plastic shielding ($-51\%$ to $-29\%$).}
+  \label{fig:fig5}
+\end{figure*}
+
+\begin{table*}[t!]
+  \centering
+  \caption{Quantitative HEDE vs.\ HELP mechanism decomposition for API 5L X52 at $p_{\mathrm{H}_2} = 5.5\text{ MPa}$, $f = 0.01\text{ Hz}$, $R = 0.5$.}
+  \label{tab:hede_help}
+  \footnotesize
+  \setlength{\tabcolsep}{10pt}
+  \begin{tabular}{@{}cccccc@{}}
+    \toprule
+    $\Delta K$ [$\mathrm{MPa}\sqrt{\mathrm{m}}$] & EP+HEDE ($\times$ Air) & Full ($\times$ Air) & $\mathcal{S}_{\mathrm{HEDE}}$ [\%] & $\mathcal{S}_{\mathrm{HELP}}$ [\%] & $\Delta\dot{a}_{\mathrm{HELP}}$ [\%] \\
+    \midrule
+    15.0 & 15.64 & 10.67 & $+151.4$ & $-51.4$ & $-31.8$ \\
+    17.5 & 15.38 & 11.09 & $+142.6$ & $-42.6$ & $-27.9$ \\
+    20.0 & 15.16 & 11.46 & $+135.3$ & $-35.3$ & $-24.4$ \\
+    22.5 & 14.96 & 11.80 & $+129.3$ & $-29.3$ & $-21.1$ \\
+    \bottomrule
+  \end{tabular}
+\end{table*}
+
+Figure~\ref{fig:fig5} and Table~\ref{tab:hede_help} uncover a striking, thermodynamically rigorous continuum-mechanics result. First, Elastic+HEDE drastically overpredicts crack growth because it lacks crack-tip plastic blunting and dislocation trapping. Introducing $J_2$ plasticity and Oriani trapping (EP+HEDE) substantially lowers the growth rate while still producing $15.64\times$--$14.96\times$ acceleration over air. Second, activating homogeneous HELP yield softening (EP+HEDE+HELP, $\xi_p = 0.15$) \textit{further reduces} the macroscopic FCGR to $10.67\times$--$11.80\times$ air---a relative macro-crack shielding of $-31.8\%$ at $\Delta K = 15.0\text{ MPa}\sqrt{\mathrm{m}}$ easing monotonically to $-21.1\%$ at $22.5\text{ MPa}\sqrt{\mathrm{m}}$ ($\mathcal{S}_{\mathrm{HEDE}} = +151.4\% \to +129.3\%$, $\mathcal{S}_{\mathrm{HELP}} = -51.4\% \to -29.3\%$).
+
+This shielding result follows inevitably from four coupled physical consequences of Eq.~\eqref{eq:yield_help} and strict Clausius--Duhem dissipation (Eq.~\eqref{eq:clausius_duhem}):
+\begin{enumerate}
+  \item \textit{Crack-tip plastic blunting:} Lowering the local yield stress by $(1 - \xi_p\theta_b)$ expands the crack-tip plastic zone, reducing peak tensile elastic strain energy $\psi_e^+$ at the crack tip.
+  \item \textit{Hydrostatic triaxiality relaxation:} A softer yield surface caps peak hydrostatic stress $\sigma_h$, attenuating stress-assisted lattice drift $\nabla\sigma_h$.
+  \item \textit{Thermal dissipation:} Because $85\%$ of additional plastic work dissipates as heat ($1 - \beta_p = 0.85$) and the active flow stress $\sigma_y(\bar{\varepsilon}^p, \theta_b)$ is lower, the net fracture driving force $\psi_e^+ + \beta_p \psi_p$ decreases rather than increases.
+  \item \textit{Enhanced dislocation trapping:} Larger $\bar{\varepsilon}^p$ increases Kumnick--Johnson trap density $N_T(\bar{\varepsilon}^p)$, sequestering mobile hydrogen into traps and modestly retarding inward diffusion.
+\end{enumerate}
+
+Crucially, this continuum finding is \textit{entirely consistent} with, and helps clarify, experimental microscopy and micromechanical studies of synergistic HELP+HEDE embrittlement \cite{Robertson2015MMTA,Nagao2018JMPS,Djukic2019EFM,Yu2019EFM}. As shown theoretically by Sofronis et al.\ \cite{Sofronis2001EJM} and numerically by Yu et al.\ \cite{Yu2019EFM}, \textit{homogeneous isotropic} yield softening at the macro-crack scale inherently blunts and shields a crack tip; the embrittling synergy of HELP operates at the \textit{microstructural} scale, where hydrogen suppresses cross-slip and channels dislocations into narrow planar slip bands that impinge upon grain boundaries and carbide interfaces, elevating local normal stresses to trigger HEDE decohesion \cite{Nagao2018JMPS,Djukic2019EFM}. Modeling embrittling HELP synergy therefore requires crystal plasticity, slip-band localization, or explicit HELP-to-HEDE stress-elevation coupling rather than isotropic $J_2$ yield softening alone.
+
+\subsection{Physics-Derived Modified Paris' Law and ASME B31.12 RUL Assessment}
+\label{sec:mod_paris}
+
+To distill the coupled PDE campaign into a drop-in engineering fatigue law suitable for pipeline integrity codes, we formulate a pivoted Modified Paris' Law referenced at $\Delta K_0 = 18.0\text{ MPa}\sqrt{\mathrm{m}}$:
+\begin{equation}
+  \frac{da}{dN}(\Delta K, \Pi)
+  = C_{\mathrm{piv}}(\Pi)\left(\frac{\Delta K}{\Delta K_0}\right)^{m_{\mathrm{eff}}(\Pi)},
+  \label{eq:mod_paris}
+\end{equation}
+where pivoting at $\Delta K_0$ decorrelates intercept and slope parameters. Because the specimen starts uncharged ($\tilde{c}_0 = 0$), the diffusion-starved limit ($\Pi \to 0$) strictly recovers the in-air baseline, and the pivoted prefactor follows a three-parameter Hill sigmoid:
+\begin{equation}
+  \begin{aligned}
+    \log_{10} C_{\mathrm{piv}}(\Pi)
+    &= \log_{10} C_{\mathrm{piv,Air}} + \Delta\log_{10} C_{\mathrm{sat}}\,s(\Pi), \\
+    s(\Pi) &= \frac{\Pi^k}{\Pi^k + \Pi_c^k}.
+  \end{aligned}
+  \label{eq:cpiv_sigmoid}
+\end{equation}
+Because $\Pi(\Delta K) \propto \Delta K^{-n_{\mathrm{eff}}}$ (with ideal small-scale yielding $n_{\mathrm{eff}} = 4$ in Eq.~\eqref{eq:damkohler} and smaller effective $n_{\mathrm{eff}}$ under finite elastoplastic blunting), applying the chain rule to $\partial\ln(da/dN)/\partial\ln\Delta K$ at $\Delta K_0$ yields an analytical, non-monotonic expression for the effective Paris exponent:
+\begin{equation}
+  \begin{aligned}
+    m_{\mathrm{eff}}(\Pi)
+    &= m_{\mathrm{Air}} + \Delta m_{\mathrm{sat}}\,s(\Pi) \\
+    &\quad - n_{\mathrm{eff}}\,\ln(10)\,\Delta\log_{10} C_{\mathrm{sat}}\,k\,s(\Pi)\big[1 - s(\Pi)\big].
+  \end{aligned}
+  \label{eq:meff_chain}
+\end{equation}
+Once $(\Delta\log_{10} C_{\mathrm{sat}}, \Pi_c, k)$ are locked from Eq.~\eqref{eq:cpiv_sigmoid}, Eq.~\eqref{eq:meff_chain} introduces only two parameters ($\Delta m_{\mathrm{sat}}, n_{\mathrm{eff}}$). Physically, the negative bell-shaped derivative term $-n_{\mathrm{eff}}\,\partial\ln C_{\mathrm{piv}}/\partial\ln\Pi$ explains the experimental Stage~IIb hydrogen plateau observed in pipeline steels \cite{Amaro2014IJF,Slifka2018JPVT}: inside the kinetic transition ($\Pi \sim \Pi_c$), raising $\Delta K$ enlarges $r_p$, lowers $\Pi$, and partially starves the expanding process zone of hydrogen, transiently depressing the apparent slope $m_{\mathrm{eff}}$ before recovering in the saturated plateau ($\Pi \gg \Pi_c$).
+
+\begin{figure*}[t!]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig6_modified_paris.pdf}
+  \caption{Physics-derived Modified Paris' Law for API 5L X52 at $\Delta K_0 = 18.0\text{ MPa}\sqrt{\mathrm{m}}$: (a) pivoted prefactor $\log_{10} C_{\mathrm{piv}}(\Pi)$ fitted by Eq.~\eqref{eq:cpiv_sigmoid} ($R^2 = 0.999$), and (b) effective Paris exponent $m_{\mathrm{eff}}(\Pi)$ across the six wide-span steady-state runs fitted by the analytical chain-rule trough Eq.~\eqref{eq:meff_chain} ($R^2 = 0.578$, $n_{\mathrm{eff}} = 1.98$).}
+  \label{fig:fig6}
+\end{figure*}
+
+Figure~\ref{fig:fig6} demonstrates the predictive fidelity of Eqs.~\eqref{eq:cpiv_sigmoid}--\eqref{eq:meff_chain}. Panel~(a) shows that Eq.~\eqref{eq:cpiv_sigmoid} fits all seven X52 frequencies with $R^2 = 0.999$ ($\log_{10} C_{\mathrm{piv,Air}} = -4.109$, $\Delta\log_{10} C_{\mathrm{sat}} = 1.136$, $\Pi_c = 2.222$, $k = 0.450$). Panel~(b) shows that the two-parameter chain-rule model captures the non-monotonic U-shaped exponent trough across the six wide-span steady-state runs ($R^2 = 0.578$, $m_{\mathrm{Air}} = 1.944$, $\Delta m_{\mathrm{sat}} = 0.216$, $n_{\mathrm{eff}} = 1.98$), whereas a conventional monotonic Hill sigmoid completely misses the transition dip ($R^2 = 0$).
+
+To quantify engineering impact, we integrate the Remaining Useful Life
+\begin{equation}
+  N_{\mathrm{RUL}} = \int_{a_i}^{a_c} \left[\frac{da}{dN}\big(\Delta K(a),\,\Pi(a, f)\big)\right]^{-1} da
+  \label{eq:rul_int}
+\end{equation}
+for a representative 36-inch API 5L X52 hydrogen transmission pipeline ($D = 914\text{ mm}$, wall thickness $t = 11.0\text{ mm}$, maximum operating pressure $p_{\max} = 5.5\text{ MPa}$, giving hoop stress $\sigma_{\max} = p_{\max}D/(2t) = 228.5\text{ MPa} = 0.60\,\mathrm{SMYS}$, load ratio $R = 0.5$, $\Delta\sigma = 114.25\text{ MPa}$) containing a long axial surface flaw growing from $a_i = 2.5\text{ mm}$ ($a_i/t = 0.23$) to $a_c = 4.0\text{ mm}$ ($a_c/t = 0.36$). Applying the finite-thickness API 579-1 / ASME FFS-1 geometry factor $Y(\xi) = 1.12 - 0.231\xi + 10.55\xi^2 - 21.72\xi^3 + 30.39\xi^4$ ($\xi = a/t$) \cite{ASME_FFS1}, the crack traverses $\Delta K \in [14.6, 24.6]\text{ MPa}\sqrt{\mathrm{m}}$---strictly inside our validated C(T) calibration window without extrapolation.
+
+\begin{table*}[t!]
+  \centering
+  \caption{Remaining Useful Life (RUL) benchmark for a 36-inch API 5L X52 transmission pipeline ($D = 914\text{ mm}$, $t = 11.0\text{ mm}$, $p_{\max} = 5.5\text{ MPa}$, $0.60\,\mathrm{SMYS}$, $R = 0.5$, axial surface flaw $a = 2.5 \to 4.0\text{ mm}$, $\Delta K \in [14.6, 24.6]\text{ MPa}\sqrt{\mathrm{m}}$).}
+  \label{tab:rul}
+  \footnotesize
+  \setlength{\tabcolsep}{10pt}
+  \begin{tabular}{@{}lcccccc@{}}
+    \toprule
+    Operational Regime & $f$ [Hz] & $\Pi_{\mathrm{med}}$ & $N_{\mathrm{Air}}$ & $N_{\mathrm{ASME}}$ & $N_{\mathrm{Mod.\ Paris}}$ & $N_{\mathrm{Mod.}}/N_{\mathrm{ASME}}$ \\
+    \midrule
+    Compressor pulsation     & $1.0$                 & $2.90$             & 20,216 & 718 & 4,488 & $6.25\times$ \\
+    Fast operational swings  & $0.1$                 & $2.90\times 10^1$  & 20,216 & 718 & 2,482 & $3.46\times$ \\
+    Intraday line-pack       & $0.01$                & $2.90\times 10^2$  & 20,216 & 718 & 1,727 & $2.40\times$ \\
+    Daily demand swings      & $1.16\times 10^{-5}$  & $2.51\times 10^5$  & 20,216 & 718 & 1,347 & $1.88\times$ \\
+    \bottomrule
+  \end{tabular}
+\end{table*}
+
+Table~\ref{tab:rul} shows that ASME B31.12 / Code Case 2938 predicts a frequency-blind life of $718$ cycles ($28.2\times$ knockdown from the $20,216$-cycle air life), whereas the physics-derived Modified Paris' Law smoothly bridges from $4,488$ cycles under $1.0\text{ Hz}$ compressor pulsations ($6.25\times$ ASME) through $2,482$ cycles ($0.1\text{ Hz}$, $3.46\times$) and $1,727$ cycles ($0.01\text{ Hz}$, $2.40\times$) down to $1,347$ cycles under saturated daily demand swings ($1.88\times$ ASME, $15.0\times$ knockdown from air). Across every operational regime, $N_{\mathrm{ASME}} < N_{\mathrm{Mod.\ Paris}} < N_{\mathrm{Air}}$, verifying that Code Case 2938 remains safely conservative while quantifying the substantial operational margin recoverable through frequency-aware fitness-for-service scheduling.
+
+\subsection{Limitations, Scope, and Practical Implications}
+\label{sec:limitations}
+
+To ensure transparent engineering interpretation, four modeling limitations merit explicit discussion:
+\begin{enumerate}
+  \item \textit{Cycle-jump timescale separation ($N_{\mathrm{scale}}$):} Because direct integration of $10^4$--$10^5$ coupled elastoplastic--diffusion cycles is computationally intractable, each simulated cycle represents $N_{\mathrm{scale}} \approx 640$--$724$ physical fatigue cycles while hydrogen diffusion advances over one physical cycle period $1/f$. This reduced-cost cycle-jump surrogate preserves exact relative acceleration ratios and universal Damk\"{o}hler ordering across frequencies, but does not capture multi-thousand-cycle long-range bulk hydrogen charging over months of pipeline operation. Incorporating a pre-charged background concentration ($\tilde{c}_0 > 0$) for aged pipelines already equilibrated in $\mathrm{H}_2$ is straightforward in the present framework.
+  \item \textit{Regularization scale $\ell$ and frequency shift:} As noted in Section~\ref{sec:validation}, the macroscopic phase-field length scale ($\ell = 0.05\text{ mm}$) smooths the crack-tip FPZ relative to a micrometer-scale physical crack tip, shifting dimensional saturation from $\sim 1\text{ Hz}$ in NIST specimens to $\sim 0.01\text{ Hz}$ in continuum simulations. For engineering RUL assessments on pipelines where worst-case daily pressure swings occur at $f \approx 1.16\times 10^{-5}\text{ Hz}$ ($\Pi > 10^5$), both experiment and simulation lie deeply inside the saturated plateau; for intermediate-frequency assessments ($0.01$--$1\text{ Hz}$), calibrating $\Pi_c$ against one laboratory transition-frequency measurement removes any length-scale offset.
+  \item \textit{Continuum isotropic HELP vs.\ microstructural slip localization:} Our ablation strictly proves that \textit{homogeneous isotropic continuum} $J_2$ HELP softens and shields a macroscopic crack tip. Capturing embrittling HELP-mediated HEDE synergy observed in martensitic and banded ferritic--pearlitic steels \cite{Ronevich2016IJF,Nagao2018JMPS,Djukic2019EFM} requires crystal-plasticity or microstructural slip-band extensions coupled to grain-boundary cohesive traction.
+  \item \textit{Operational envelope and exponent scatter:} The present campaign focuses on constant-amplitude loading ($R = 0.5$) at $p_{\mathrm{H}_2} = 5.5\text{ MPa}$ in 2D plane-strain base-metal specimens, and the two-parameter chain-rule fit to $m_{\mathrm{eff}}(\Pi)$ exhibits moderate statistical scatter ($R^2 = 0.578$) across six finite-cycle C(T) runs. Extending the validated framework to higher pressures ($p_{\mathrm{H}_2} = 21\text{--}34\text{ MPa}$ via Eq.~\eqref{eq:sieverts}), variable load ratios and overload retardation, weld heat-affected zone (HAZ) property heterogeneity \cite{Mandal2025IJHE}, and 3D semi-elliptical surface cracks constitutes a natural next phase of work.
+\end{enumerate}
+
+% ==========================================================================
+\section{Conclusions}
+\label{sec:conclusions}
+% ==========================================================================
+
+A coupled chemo-elastoplastic phase-field fatigue framework was formulated and implemented in FEniCSx to predict frequency-dependent hydrogen-assisted fatigue crack growth in API 5L X52 and X70 pipeline steels on load-controlled ASTM E647 C(T) specimens at $p_{\mathrm{H}_2} = 5.5\text{ MPa}$ ($R = 0.5$). The principal conclusions are:
+\begin{enumerate}
+  \item \textit{Verified numerical convergence:} Spatial refinement on the SENT benchmark confirms mesh convergence of both crack length ($1.95\%$ between $h = \ell/4$ and $\ell/6$) and steady-state cyclic growth rate ($1.65\%$ at $\ell/4$ and $2.90\%$ at $\ell/2$ relative to $\ell/6$), validating $h = \ell/2 = 0.025\text{ mm}$ for multi-cycle C(T) simulations.
+  \item \textit{Validation and untouched blind multi-grade prediction:} Calibrated on API 5L X52 with a single air-referenced cycle-jump factor ($N_{\mathrm{scale}} = 640.1$) and frozen chemo-mechanical constants, the model delivers an untouched blind prediction for API 5L X70 ($N_{\mathrm{scale}} = 723.8$) that falls squarely within sub-pixel digitized NIST experimental scatter and quantitatively reproduces the comparable HA-FCG resistance of X70 and X52.
+  \item \textit{Five-decade universal Damk\"{o}hler collapse:} Across loading frequencies from $100\text{ Hz}$ to $0.001\text{ Hz}$ ($\Pi(\Delta K_0) \in [0.036, 3600]$), normalized acceleration collapses onto a monotonic master S-curve ($1.44\times$ to $12.1\times$ air), with blind X70 predictions aligning on the same dimensionless curve despite differing yield strength and diffusivity.
+  \item \textit{Continuum $J_2$ HELP shielding vs.\ HEDE driving:} Under strict Clausius--Duhem dissipation, HEDE drives the macroscopic acceleration ($+151.4\%$ to $+129.3\%$ signed share), whereas homogeneous isotropic $J_2$ HELP yield softening shields the macro-crack tip by $21.1\%$--$31.8\%$ ($-51.4\%$ to $-29.3\%$ signed share) through plastic blunting, triaxiality relaxation, thermal dissipation, and increased dislocation trapping.
+  \item \textit{Closed-form Modified Paris' Law and ASME B31.12 RUL margins:} The pivoted Modified Paris' Law fits $\log_{10} C_{\mathrm{piv}}(\Pi)$ with $R^2 = 0.999$ and explains the Stage~IIb exponent trough via an analytical chain-rule term ($R^2 = 0.578$, $n_{\mathrm{eff}} = 1.98$). For a 36-inch API 5L X52 pipeline ($p_{\max} = 5.5\text{ MPa}$, $0.60\,\mathrm{SMYS}$), ASME Code Case 2938 exhibits a $1.88\times$ safety margin under daily demand cycling and up to $6.25\times$ conservatism under faster operational cycling.
+\end{enumerate}
+
+\section*{CRediT Authorship Contribution Statement}
+\textbf{Kingsley C. Nwokebirinwa:} Conceptualization, Methodology, Software, Validation, Formal analysis, Investigation, Data curation, Visualization, Writing -- original draft, Writing -- review \& editing.
+\textbf{Dirk Peschka:} Conceptualization, Methodology, Supervision, Writing -- review \& editing.
+
+\section*{Declaration of Competing Interest}
+The authors declare that they have no known competing financial interests or personal relationships that could have appeared to influence the work reported in this paper.
+
+\section*{Acknowledgments}
+Computational resources and open-source software infrastructure provided by the FEniCSx (DOLFINx), PETSc, MUMPS, and Gmsh communities are gratefully acknowledged. Experimental benchmark data were digitized from public-domain NIST publications \cite{Slifka2012IHC,Drexler2017IHC}.
+
+\section*{Data and Code Availability}
+All FEniCSx simulation scripts, digitized NIST benchmark CSV datasets, post-processing routines, and automated physics verification tests are openly available at \url{https://github.com/kingsleynwoke/h2-phasefield-paris}.
+
+\bibliographystyle{elsarticle-num}
+\bibliography{references}
+
+\end{document}
