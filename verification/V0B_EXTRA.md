@@ -1,0 +1,5 @@
+# Additional check after the first V0b calculations
+
+The initial arc40 reference checks on the V0 mesh passed at the three previously examined lengths. The refined calculation had started. Before testing any new lengths, add a separate check at a/W = 0.30 and 0.40 on the refined mesh with the same 40 degree arc. These lengths were chosen as intermediate points tabulated in Newman (1974), Table 2, DOI 10.1520/STP33136S. Keep the primary results and all failures. This extension cannot turn a primary failure into a pass.
+
+Use both domain integrals, compare to the V0 nominal K with the same 3% limit, require the two estimates to agree to 1% and the V0b equilibrium checks to pass. Check both assemblies for K and compliance as in V0b. Failure triggers review. Also report the dimensionless intensity K sqrt(1000 W)/(P/B) alongside the standard row of Table 2 (5.63 and 7.27). This is a diagnostic only because that table concerns an internal line loading model. The same paper discusses the radial arc comparison in Fig. 10. Do not equate any of these loads to a measured fixture. No material parameter fitting, no changes to the protocol for the original lengths.
