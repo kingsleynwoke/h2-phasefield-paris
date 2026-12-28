@@ -169,5 +169,7 @@ class Model:
         _,C,_=material(np.zeros((len(self.t),3)),np.zeros((len(self.t),3)),np.zeros((len(self.t),3,15)),1.,False)
         D=self.stiff(C)-A
         err=float(abs(D).sum(axis=1).max()/abs(A).sum(axis=1).max())
-        assert err<1e-8
+        print("Undamaged stiffness relative error",err,"limit",1e-8,flush=True)
+        if not err<1e-8:
+            raise ArithmeticError(f"Elastic cross-check failed: relative error {err:.12g}, limit 1e-8")
         return err

@@ -1,0 +1,3 @@
+# Elastic correction · preregistered rerun
+
+The previous V0 and V0b elastic assemblies shared a wrong Lamé constant. The V1 C tangent was correct in the undamaged limit. Replace the shared lambda with E nu / ((1+nu)(1-2nu)). Withdraw the earlier elastic decisions. Preserve all fixtures, geometries, formulae, sampling rules, meshes and tolerances. Repeat V0, V0b and the V1 preliminary stiffness check. Retain the alternative 40° arc for V1 only if all V0b requirements still pass. Compare both elastic assemblies to the tangent at zero strain and an independent plane-strain constitutive matrix. No parameter tuning, change of threshold or reselection of arcs.

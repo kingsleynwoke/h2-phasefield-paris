@@ -7,7 +7,21 @@ from scipy.sparse.linalg import spsolve
 W, E, NU, P = 25.4, 207000., .30, 2 * 420.71165
 CY, R = .275 * W, .125 * W
 MU = E/(2*(1+NU))
-LAM = 2*MU*NU/(1+NU)/(1-2*NU)
+LAM = E*NU/((1+NU)*(1-2*NU))
+
+
+def check_isotropic():
+    # A uniaxial stress state must give axial strain 1/E and lateral strain -nu/E.
+    # This identity is independent of both finite element assemblers.
+    eps = np.array([1.,-NU,-NU])/E
+    sig = 2*MU*eps + LAM*eps.sum()
+    error = float(np.max(np.abs(sig-[1.,0.,0.])))
+    if not error < 1e-12:
+        raise ArithmeticError(f"Isotropic elastic identity failed: {error=}, {LAM=}, {MU=}")
+    return error
+
+
+check_isotropic()
 
 
 def geometry(a):

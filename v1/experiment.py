@@ -46,7 +46,7 @@ def program(out,smoke=False):
     rep=dict(stage="V1",state="RUNNING",start=now(),accepted=0,rejected=0,cycles=0,
              python=platform.python_version(),scipy=scipy.__version__,numpy=np.__version__,
              uniform_c=1.,theta=theta,q=q,k=k,by=by,transport=False,smoke=smoke,
-             max_errors={},max_difference=0.,max_R_error=0.,limit=1.e-5)
+             max_errors={},max_difference=None,max_R_error=0.,limit=1.e-5)
     write(file,rep)
     s=last=None
     def emit(row,new):
@@ -111,7 +111,7 @@ def program(out,smoke=False):
             for key,val in diff.items():
                 rep['max_errors'][key]=max(val,rep['max_errors'].get(key,0.))
             high=max(diff.values())
-            rep['max_difference']=max(high,rep['max_difference'])
+            rep['max_difference']=max(high,rep['max_difference'] or 0.)
             if not np.isfinite(high) or high>=1.e-5:
                 rep['rejected']+=1
                 row.update(accepted=False,errors=diff,reason='companion mismatch')
