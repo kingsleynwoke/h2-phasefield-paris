@@ -1,0 +1,17 @@
+side,CSF,result,accepted,reason,source,damage_step,tip_advance,peak_p,peak_d
+up,000,accepted,True,,V1I,0.0003050110919950999,0.0,0.07581835004717473,1.0
+up,001,solver limit,False,"outer limit 120.48269367887366, projected residual 0.010086204625732287",V1J,,,0.07581835004717473,1.0
+up,010,accepted,True,,V1J,6.996042576518091e-05,0.0,0.08599589498914527,1.0
+up,011,solver limit,False,"outer limit 172.49707279923527, projected residual 0.11170844793099433",V1J,,,0.08599589498914527,1.0
+up,100,step limit,False,damage or crack step too large,V1J,0.21668499420560872,3.9065083383249544e-05,0.07749131040106766,1.0
+up,101,step limit,False,damage or crack step too large,V1J,0.30989698274331956,7.084704848470125e-05,0.07749131040106766,1.0
+up,110,step limit,False,damage or crack step too large,V1J,0.2105955662774126,3.244728160112231e-05,0.08955657834556467,1.0
+up,111,solver limit,False,damage limit 1.0281968852721146e-11,V1H,,,0.08955657834556467,1.0
+down,000,accepted,True,,V1I,0.0,0.0,0.08217320542908647,1.0
+down,001,step limit,False,damage or crack step too large,V1J,0.34247661143519303,0.00010420849923509223,0.08217320542908647,1.0
+down,010,accepted,True,,V1J,0.0,0.0,0.09467876652748683,1.0
+down,011,step limit,False,damage or crack step too large,V1J,0.331981796811213,0.00013480000291643535,0.09467876652748683,1.0
+down,100,step limit,False,damage or crack step too large,V1J,0.26551983292869374,9.532614473872769e-05,0.07798247265342034,1.0
+down,101,step limit,False,damage or crack step too large,V1J,0.3055678659376607,0.0001417946192603381,0.07798247265342034,1.0
+down,110,solver limit,False,mechanical line search residual 0.3734384386355078,V1J,,,0.09163307039569266,1.0
+down,111,step limit,False,damage or crack step too large,V1H,,,0.09163307039569266,1.0
