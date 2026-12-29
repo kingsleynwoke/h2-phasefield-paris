@@ -1,0 +1,34 @@
+directory,case,status,count,detail
+a2test,h4_up_R4,REJECT,14,mechanical line search residual 1.317845976449127e-10
+a2test,h4_up_S4,COMPLETE,20,
+a2test,h8_down_R8,COMPLETE,40,
+a2test,h8_down_S8,COMPLETE,40,
+a2more,h8_down_S8,COMPLETE,64,
+a2test,h8_up_R4,REJECT,0,mechanical line search residual 1.7245756525274716e-10
+a2test,h8_up_R8,REJECT,14,mechanical line search residual 1.3498572324477725e-10
+a2test,h8_up_S4,COMPLETE,20,
+a2more,h8_up_S4,COMPLETE,32,
+a2test,h8_up_S8,COMPLETE,40,
+a2more,h8_up_S8,COMPLETE,64,
+a2rel,h8_up_R4,REJECT,4,mechanical line search residual 1.7682926882203675e-10
+a2ext,h4_up_R4,COMPLETE,20,
+a2ext,h8_down_R8,COMPLETE,40,
+a2more,h8_down_R8,COMPLETE,64,
+a2ext,h8_up_R4,COMPLETE,20,
+a2more,h8_up_R4,COMPLETE,32,
+a2ext,h8_up_R8,COMPLETE,40,
+a2more,h8_up_R8,COMPLETE,64,
+a2fine,h16_down_R8,COMPLETE,40,
+a2more,h16_down_R8,COMPLETE,64,
+a2fine,h16_down_S8,COMPLETE,40,
+a2more,h16_down_S8,COMPLETE,64,
+a2fine,h16_up_R4,COMPLETE,20,
+a2more,h16_up_R4,REJECT,24,damage limit 2.7712737417362465e-07
+a2retry,h16_up_R4,COMPLETE,32,
+a2fine,h16_up_R8,COMPLETE,40,
+a2more,h16_up_R8,REJECT,48,damage limit 1.4574681102969e-07
+a2retry,h16_up_R8,COMPLETE,64,
+a2fine,h16_up_S4,COMPLETE,20,
+a2more,h16_up_S4,COMPLETE,32,
+a2fine,h16_up_S8,COMPLETE,40,
+a2more,h16_up_S8,COMPLETE,64,
