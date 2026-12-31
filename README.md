@@ -1,3 +1,5 @@
+> **Archived version.** Kept as a record of the earlier paper. The paper is being rewritten. The results of the earlier 22-page draft are not valid: hydrogen was given the diffusion time of one cycle while the crack grew by several hundred cycles. See the [main branch](https://github.com/kingsleynwoke/h2-phasefield-paris).
+
 # Coupled Chemo-Elastoplastic Phase-Field Solver for Hydrogen-Assisted Fatigue (FEniCSx)
 
 A staggered operator-split FEniCSx (`dolfinx`) finite element solver for hydrogen-assisted fatigue crack growth in **API 5L pipeline steels** (`X52`, `X65`, `X70`). The framework computes cyclic crack growth rates ($da/dN$ vs. $\Delta K$), decomposes **HEDE** vs. **HELP** embrittlement contributions, and maps frequency/diffusivity sweeps onto the dimensionless Damköhler number $\Pi = D_L / (f r_p^2)$ to calibrate a Modified Paris' Law alongside the ASME B31.12 reference curve.
